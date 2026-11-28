@@ -32,7 +32,7 @@ const manifest = {
   },
 
   appMaturity: {
-    version: "1.1.83",
+    version: "1.1.84",
     level: 3,
     state: "stable",
     label: "Estable"

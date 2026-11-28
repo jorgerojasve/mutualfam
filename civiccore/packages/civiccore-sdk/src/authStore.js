@@ -198,6 +198,7 @@ export const useAuthStore = create((set, get) => ({
   login: async (email, password) => {
     const tokenResponse = await authApi.login(email, password);
     const { storage } = getConfig();
+    await storage.removeItem('cached_user_payment_methods');
     await storage.setItem('jwt_token', tokenResponse.access_token);
     await storage.setItem('biometric_email', email);
     await storage.setItem('biometric_password', password);
@@ -232,6 +233,7 @@ export const useAuthStore = create((set, get) => ({
     await authApi.register(userData);
     const tokenResponse = await authApi.login(userData.email, userData.password);
     const { storage } = getConfig();
+    await storage.removeItem('cached_user_payment_methods');
     await storage.setItem('jwt_token', tokenResponse.access_token);
     await storage.setItem('biometric_email', userData.email);
     await storage.setItem('biometric_password', userData.password);
@@ -254,6 +256,7 @@ export const useAuthStore = create((set, get) => ({
     await storage.removeItem('cached_user_profile');
     await storage.removeItem('cached_active_org');
     await storage.removeItem('cached_organizations');
+    await storage.removeItem('cached_user_payment_methods');
     set({ isAuthenticated: false, user: null, activeOrg: null, organizations: [] });
     
     wsClient.disconnect();
