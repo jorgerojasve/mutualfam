@@ -701,15 +701,7 @@ export default function PaymentConfigModal({
             {/* Lista Vertical de Métodos */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1.25rem', flex: 1, overflowY: 'auto' }}>
               {AVAILABLE_PAYMENT_METHODS.map((method) => {
-                const configItem = paymentConfig[method];
-                const isConfigured = Boolean(
-                  configItem && (
-                    typeof configItem === 'object'
-                      ? Object.keys(configItem).length > 0 &&
-                        (configItem.banco || configItem.telefono || configItem.numero_cuenta || configItem.lugar)
-                      : Boolean(configItem)
-                  )
-                );
+                const isConfigured = isMethodConfigured(method);
                 const isDisabled =
                   method !== 'Pago Móvil' &&
                   method !== 'Transferencia Bancaria' &&
