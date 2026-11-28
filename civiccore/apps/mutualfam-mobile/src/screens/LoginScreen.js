@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, ScrollView, Image } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, ScrollView, Image, KeyboardAvoidingView, Platform, Keyboard } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient, { authApi } from '../api/client';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +21,7 @@ export default function LoginScreen({ route, navigation }) {
   const [isRegistering, setIsRegistering] = useState(route?.params?.intent === 'register');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [cedulaPrefix, setCedulaPrefix] = useState('V');
   const [cedula, setCedula] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,6 +29,22 @@ export default function LoginScreen({ route, navigation }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [invite, setInvite] = useState(null); // { token, organization_name }
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => setKeyboardHeight(e?.endCoordinates?.height || 260)
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardHeight(0)
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     // Capa 2 del flujo de invitación: el usuario acaba de instalar el APK y abrió
@@ -84,12 +101,20 @@ export default function LoginScreen({ route, navigation }) {
     setLoading(true);
     try {
       if (isRegistering) {
+        const cleanDigits = cedula.replace(/\D/g, '');
+        if (!cleanDigits || cleanDigits.length < 5) {
+          Alert.alert('Cédula inválida', 'Ingresa solo los dígitos de tu cédula (mínimo 5 dígitos).');
+          setLoading(false);
+          return;
+        }
+        const fullCedula = `${cedulaPrefix}-${cleanDigits}`;
         const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
-        await authApi.register(email.trim(), password, fullName, firstName.trim(), lastName.trim(), cedula.trim());
+        await authApi.register(email.trim(), password, fullName, firstName.trim(), lastName.trim(), fullCedula);
         Alert.alert('Éxito', 'Cuenta creada exitosamente. Iniciando sesión...');
         
         // Auto login
         const data = await authApi.login(email.trim(), password);
+        await AsyncStorage.removeItem('cached_user_payment_methods');
         await AsyncStorage.multiSet([
           ['jwt_token', data.access_token],
           ['refresh_token', data.refresh_token]
@@ -97,7 +122,7 @@ export default function LoginScreen({ route, navigation }) {
         registerForPushNotificationsAsync().catch(() => {});
         
         try {
-          await AsyncStorage.setItem('user_cedula', cedula.trim());
+          await AsyncStorage.setItem('user_cedula', fullCedula);
         } catch (_) {}
         
         // Check for pending join token first
@@ -112,6 +137,7 @@ export default function LoginScreen({ route, navigation }) {
         navigation.replace('SelectMutual');
       } else {
         const data = await authApi.login(email, password);
+        await AsyncStorage.removeItem('cached_user_payment_methods');
         await AsyncStorage.multiSet([
           ['jwt_token', data.access_token],
           ['refresh_token', data.refresh_token]
@@ -164,7 +190,20 @@ export default function LoginScreen({ route, navigation }) {
   };
 
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.screenBg }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0}
+    >
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.container,
+          keyboardHeight > 0 && { justifyContent: 'flex-start', paddingBottom: keyboardHeight + 40 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
       {invite && (
         <View style={styles.inviteBanner}>
           <Text style={styles.inviteBannerTitle}>🎉 Te invitaron a {invite.organization_name}</Text>
@@ -218,20 +257,35 @@ export default function LoginScreen({ route, navigation }) {
               />
             </View>
 
-            <TextInput
-              style={styles.input}
-              placeholder="Cédula de Identidad (ej. V-12345678)"
-              placeholderTextColor="#94a3b8"
-              autoCapitalize="characters"
-              value={cedula}
-              onChangeText={(text) => {
-                let clean = text.toUpperCase();
-                if (clean.length === 1 && /^[0-9]$/.test(clean)) {
-                  clean = 'V-' + clean;
-                }
-                setCedula(clean);
-              }}
-            />
+            <View style={{ flexDirection: 'row', width: '100%', gap: 8, marginBottom: 15 }}>
+              <View style={{ flexDirection: 'row', backgroundColor: theme.inputBg || '#0f172a', borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                {['V', 'E'].map((prefix) => (
+                  <TouchableOpacity
+                    key={prefix}
+                    onPress={() => setCedulaPrefix(prefix)}
+                    style={{
+                      paddingHorizontal: 14,
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      backgroundColor: cedulaPrefix === prefix ? theme.accent : 'transparent',
+                    }}
+                  >
+                    <Text style={{ color: cedulaPrefix === prefix ? '#fff' : '#94a3b8', fontWeight: '700', fontSize: 15 }}>
+                      {prefix}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TextInput
+                style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                placeholder="Número de cédula (solo dígitos)"
+                placeholderTextColor="#94a3b8"
+                keyboardType="number-pad"
+                maxLength={10}
+                value={cedula}
+                onChangeText={(text) => setCedula(text.replace(/\D/g, ''))}
+              />
+            </View>
           </>
         )}
         
@@ -308,7 +362,8 @@ export default function LoginScreen({ route, navigation }) {
           <Text style={styles.helpButtonText}>¿Problemas para ingresar? Contactar a soporte</Text>
         </TouchableOpacity>
       </View>
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

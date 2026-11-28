@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient, { authApi } from '../api/client';
 import { extractInviteCode, getInviteFromClipboard } from '../utils/invite';
 import { OrgContext } from '../context/OrgContext';
-import { isNetworkError } from '../utils/errors';
+import { isNetworkError, handleLimitError } from '../utils/errors';
 import { getMobileEnvironmentConfig } from '../utils/env';
 import theme from '../utils/theme';
 import { OfflineEmptyState } from '../components/OfflineNotice';
@@ -79,9 +79,21 @@ export default function SelectMutualScreen({ navigation }) {
 
   const handleLogout = async () => {
     if (clearOrg) await clearOrg();
-    await AsyncStorage.removeItem('jwt_token');
-    await AsyncStorage.removeItem('active_org_id');
+    await AsyncStorage.multiRemove(['jwt_token', 'refresh_token', 'active_org_id', 'org_id', 'cached_user_payment_methods']);
     navigation.replace('Login');
+  };
+
+  const handleOpenCreateMutual = async () => {
+    try {
+      const { data } = await apiClient.get('/membership/organizations/can-create');
+      if (data && data.can_create === false) {
+        handleLimitError({ response: { status: 403, data: { detail: data } } }, 'Límite de Creación');
+        return;
+      }
+    } catch (_) {
+      // Si falla la consulta preventiva, la pantalla CreateMutual reintenta / valida al enviar
+    }
+    navigation.navigate('CreateMutual');
   };
 
   if (loading) {
@@ -180,7 +192,7 @@ export default function SelectMutualScreen({ navigation }) {
 
         <TouchableOpacity 
           style={styles.secondaryButton}
-          onPress={() => navigation.navigate('CreateMutual')}
+          onPress={handleOpenCreateMutual}
         >
           <Text style={styles.secondaryButtonText}>Crear una nueva mutual</Text>
         </TouchableOpacity>

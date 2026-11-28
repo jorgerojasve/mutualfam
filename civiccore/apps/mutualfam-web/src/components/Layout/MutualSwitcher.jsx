@@ -240,7 +240,16 @@ export default function MutualSwitcher() {
                   <button
                     type="button"
                     className="mutual-option-card"
-                    onClick={() => setView('create')}
+                    onClick={async () => {
+                      try {
+                        const res = await membershipApi.canCreateOrganization();
+                        if (res && res.can_create === false) {
+                          alert(res.message || 'Has alcanzado el límite permitido para crear mutuales.');
+                          return;
+                        }
+                      } catch (_) {}
+                      setView('create');
+                    }}
                   >
                     <div className="mutual-option-icon bg-blue/15 text-blue border border-blue/30">
                       <Plus size={22} />

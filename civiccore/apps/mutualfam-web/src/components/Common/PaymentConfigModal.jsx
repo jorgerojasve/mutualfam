@@ -101,31 +101,87 @@ export default function PaymentConfigModal({
     }
   }, [visible]);
 
+  const isMethodConfigured = (method, cfg = paymentConfig) => {
+    const val = cfg?.[method];
+    if (!val) return false;
+    if (method === 'Pago Móvil' && typeof val === 'object') {
+      return Boolean((val.banco || '').trim() && (val.cedula || '').trim() && (val.telefono || '').trim());
+    }
+    if (method === 'Transferencia Bancaria' && typeof val === 'object') {
+      const cuenta = cleanAccountNumber(val.numero_cuenta || '');
+      return Boolean((val.banco || '').trim() && cuenta.length === 20 && (val.cedula || '').trim() && (val.titular || '').trim());
+    }
+    if (method === 'Efectivo USD' && typeof val === 'object') {
+      return Boolean((val.telefono || '').trim() && ((val.lugar || '').trim() || (val.zona_entrega || '').trim()));
+    }
+    if (typeof val === 'string') return Boolean(val.trim());
+    return false;
+  };
+
+  const handleDeleteMethod = async (method, e) => {
+    if (e) e.stopPropagation();
+    if (!window.confirm(`¿Seguro que deseas eliminar los datos configurados de ${method}?`)) {
+      return;
+    }
+    const updatedConfig = { ...paymentConfig };
+    delete updatedConfig[method];
+    setPaymentConfig(updatedConfig);
+    if (selectedConfigMethod === method) {
+      setSelectedConfigMethod(null);
+    }
+    setSavingConfig(true);
+    try {
+      const payload = JSON.stringify(updatedConfig);
+      await loansApi.updatePaymentMethods({ payment_methods_json: payload });
+      setPersistedPaymentConfig(updatedConfig);
+      if (onSuccess) onSuccess(updatedConfig);
+      alert(`Se eliminó ${method} de tus datos de pago.`);
+    } catch (err) {
+      alert('No se pudo guardar la eliminación en el servidor. Intenta presionar "Guardar Todo".');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
   const loadData = async () => {
     setLoadingInitial(true);
     try {
+      let apiSucceeded = false;
       let loaded = null;
       try {
         const pmRes = await loansApi.getPaymentMethods();
+        apiSucceeded = true;
         if (pmRes?.payment_methods_json) {
           loaded = JSON.parse(pmRes.payment_methods_json);
+        } else {
+          loaded = {};
         }
       } catch (_) {}
 
-      if (!loaded && initialConfig && Object.keys(initialConfig).length > 0) {
-        loaded = initialConfig;
-      }
-
-      if (!loaded) {
-        const cached = getPersistedPaymentConfig();
-        if (cached && Object.keys(cached).length > 0) {
-          loaded = cached;
+      if (apiSucceeded) {
+        const cleaned = {};
+        if (loaded && typeof loaded === 'object') {
+          Object.keys(loaded).forEach((k) => {
+            if (isMethodConfigured(k, loaded)) {
+              cleaned[k] = loaded[k];
+            }
+          });
         }
+        setPaymentConfig(cleaned);
+        setPersistedPaymentConfig(cleaned);
+      } else {
+        if (!loaded && initialConfig && Object.keys(initialConfig).length > 0) {
+          loaded = initialConfig;
+        }
+        if (!loaded) {
+          const cached = getPersistedPaymentConfig();
+          if (cached && Object.keys(cached).length > 0) {
+            loaded = cached;
+          }
+        }
+        const cfg = loaded || {};
+        setPaymentConfig(cfg);
       }
-
-      const cfg = loaded || {};
-      setPaymentConfig(cfg);
-      setPersistedPaymentConfig(cfg);
 
       try {
         if (typeof loansApi.getBanks === 'function') {
@@ -718,19 +774,38 @@ export default function PaymentConfigModal({
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       {isConfigured && (
-                        <span style={{
-                          backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                          color: '#10b981',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          fontSize: '0.75rem',
-                          fontWeight: '700',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                        }}>
-                          <Check size={12} /> Configurado
-                        </span>
+                        <>
+                          <span style={{
+                            backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                            color: '#10b981',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            fontSize: '0.75rem',
+                            fontWeight: '700',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}>
+                            <Check size={12} /> Configurado
+                          </span>
+                          <button
+                            type="button"
+                            title={`Eliminar ${method}`}
+                            onClick={(e) => handleDeleteMethod(method, e)}
+                            style={{
+                              backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                              border: '1px solid rgba(248, 113, 113, 0.35)',
+                              color: '#f87171',
+                              borderRadius: '6px',
+                              padding: '4px 7px',
+                              fontSize: '0.75rem',
+                              fontWeight: '700',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            🗑️
+                          </button>
+                        </>
                       )}
                       {!isDisabled && (
                         <ChevronRight size={18} color="#64748b" />
@@ -1557,10 +1632,11 @@ export default function PaymentConfigModal({
               )}
             </div>
 
-            {/* Botón de Confirmación para el método actual (Homologado Android Verde) */}
+            {/* Botón de Confirmación y Eliminación para el método actual */}
             <div style={{
               display: 'flex',
-              justifyContent: 'flex-end',
+              flexDirection: 'column',
+              gap: '8px',
               paddingTop: '1rem',
               borderTop: '1px solid rgba(20, 83, 71, 0.6)',
               flexShrink: 0,
@@ -1584,6 +1660,26 @@ export default function PaymentConfigModal({
               >
                 Confirmar
               </button>
+              {isMethodConfigured(selectedConfigMethod) && (
+                <button
+                  type="button"
+                  onClick={(e) => handleDeleteMethod(selectedConfigMethod, e)}
+                  disabled={savingConfig}
+                  style={{
+                    width: '100%',
+                    padding: '10px 16px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(248, 113, 113, 0.45)',
+                    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                    color: '#f87171',
+                    fontWeight: '700',
+                    fontSize: '0.88rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  🗑️ Eliminar {selectedConfigMethod}
+                </button>
+              )}
             </div>
           </div>
         )}

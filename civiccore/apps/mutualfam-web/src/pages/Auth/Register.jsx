@@ -59,7 +59,7 @@ const Register = () => {
         full_name: fullName,
         first_name: formData.nombre.trim(),
         last_name: formData.apellido.trim(),
-        identifier: formData.cedula.trim(),
+        identifier: `${formData.cedulaPrefix || 'V'}-${formData.cedula.replace(/\D/g, '')}`,
         email: formData.email.trim(),
         password: formData.password
       });
@@ -212,18 +212,31 @@ const Register = () => {
 
           <div style={{ marginBottom: '0.65rem' }}>
             <label className="form-label" style={{ fontSize: '0.78rem', marginBottom: '0.25rem' }}>Cédula de Identidad</label>
-            <div style={{ position: 'relative' }}>
-              <FileText className="text-muted" size={15} style={{ position: 'absolute', top: '10px', left: '10px' }} />
-              <input 
-                type="text" 
-                name="cedula"
-                className="form-input" 
-                style={{ padding: '0.55rem 0.5rem 0.55rem 2rem', fontSize: '16px' }}
-                value={formData.cedula}
-                onChange={handleChange}
-                placeholder="Ej. V12345678"
-                required
-              />
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <select
+                value={formData.cedulaPrefix || 'V'}
+                onChange={(e) => setFormData((prev) => ({ ...prev, cedulaPrefix: e.target.value }))}
+                className="form-input"
+                style={{ width: '74px', padding: '0.55rem 0.4rem', fontSize: '15px', fontWeight: '700', textAlign: 'center' }}
+              >
+                <option value="V">V</option>
+                <option value="E">E</option>
+              </select>
+              <div style={{ position: 'relative', flex: 1 }}>
+                <FileText className="text-muted" size={15} style={{ position: 'absolute', top: '10px', left: '10px' }} />
+                <input 
+                  type="text"
+                  inputMode="numeric"
+                  name="cedula"
+                  className="form-input" 
+                  style={{ padding: '0.55rem 0.5rem 0.55rem 2rem', fontSize: '16px' }}
+                  value={formData.cedula}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, cedula: e.target.value.replace(/\D/g, '') }))}
+                  placeholder="Solo dígitos (ej. 12345678)"
+                  maxLength={10}
+                  required
+                />
+              </div>
             </div>
           </div>
 

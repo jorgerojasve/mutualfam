@@ -140,6 +140,7 @@ export const authApi = {
 export const membershipApi = {
   stats: () => request('/membership/stats'),
   getMembers: () => request('/membership/members'),
+  canCreateOrganization: () => request('/membership/organizations/can-create'),
   createOrganization: (data) => request('/membership/organizations/create', { method: 'POST', body: JSON.stringify(data) }),
   joinOrganization: (token) => {
     let cleanToken = (token || '').toString().trim();
