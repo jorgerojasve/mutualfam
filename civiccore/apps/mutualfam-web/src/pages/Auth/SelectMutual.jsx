@@ -372,7 +372,16 @@ export default function SelectMutual() {
 
         <button
           type="button"
-          onClick={() => setModalMode('create')}
+          onClick={async () => {
+            try {
+              const res = await membershipApi.canCreateOrganization();
+              if (res && res.can_create === false) {
+                alert(res.message || 'Has alcanzado el límite permitido para crear mutuales.');
+                return;
+              }
+            } catch (_) {}
+            setModalMode('create');
+          }}
           style={{
             backgroundColor: 'transparent',
             borderColor: accentColor,

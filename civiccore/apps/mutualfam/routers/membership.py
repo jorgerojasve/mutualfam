@@ -179,6 +179,20 @@ class CreateOrgRequest(BaseModel):
     name: str
     description: str = ""
 
+@router.get("/organizations/can-create")
+def can_create_organization(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        check_can_create_organization(db, current_user)
+        return {"can_create": True}
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
+        return {
+            "can_create": False,
+            "code": detail.get("code", "LIMIT_MUTUALS"),
+            "message": detail.get("message", "Has alcanzado el límite permitido para crear mutuales."),
+            "contact_email": detail.get("contact_email", "mutualfam@gmail.com"),
+        }
+
 @router.post("/organizations/create")
 def create_organization(req: CreateOrgRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     # Regla 1: Validar si el usuario puede crear una nueva mutual

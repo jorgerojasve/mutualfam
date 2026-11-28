@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform, Keyboard } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient from '../api/client';
 import {
@@ -20,8 +20,24 @@ export default function JoinMutualScreen({ route, navigation }) {
   const [loading, setLoading] = useState(false);
   const [mutualInfo, setMutualInfo] = useState(null);
   const [fromClipboard, setFromClipboard] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const envConfig = getMobileEnvironmentConfig();
   const { loadActiveOrg } = React.useContext(OrgContext);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => setKeyboardHeight(e?.endCoordinates?.height || 260)
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardHeight(0)
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     const init = async () => {
@@ -144,7 +160,20 @@ export default function JoinMutualScreen({ route, navigation }) {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.screenBg }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0}
+    >
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.screenBg }}
+        contentContainerStyle={[
+          styles.container,
+          { flexGrow: 1, paddingBottom: keyboardHeight > 0 ? keyboardHeight + 40 : 40 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
       <View style={styles.titleRow}>
         <Text style={styles.title}>Unirse a una Mutual</Text>
         {!envConfig.isProd && envConfig.badgeText ? (
@@ -215,13 +244,13 @@ export default function JoinMutualScreen({ route, navigation }) {
       <TouchableOpacity style={styles.cancelButton} onPress={handleCancel}>
         <Text style={styles.cancelText}>Cancelar</Text>
       </TouchableOpacity>
-    </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
     backgroundColor: theme.screenBg,
     padding: 20,
     paddingTop: 60,

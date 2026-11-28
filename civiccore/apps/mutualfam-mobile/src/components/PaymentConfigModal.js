@@ -140,29 +140,92 @@ export default function PaymentConfigModal({
     }
   }, [visible]);
 
+  const isMethodConfigured = (method, cfg = paymentConfig) => {
+    const val = cfg?.[method];
+    if (!val) return false;
+    if (method === 'Pago Móvil' && typeof val === 'object') {
+      return Boolean((val.banco || '').trim() && (val.cedula || '').trim() && (val.telefono || '').trim());
+    }
+    if (method === 'Transferencia Bancaria' && typeof val === 'object') {
+      const cuenta = cleanAccountNumber(val.numero_cuenta || '');
+      return Boolean((val.banco || '').trim() && cuenta.length === 20 && (val.cedula || '').trim() && (val.titular || '').trim());
+    }
+    if (method === 'Efectivo USD' && typeof val === 'object') {
+      return Boolean((val.telefono || '').trim() && ((val.lugar || '').trim() || (val.zona_entrega || '').trim()));
+    }
+    if (typeof val === 'string') return Boolean(val.trim());
+    return false;
+  };
+
+  const handleDeleteMethod = (method) => {
+    Alert.alert(
+      `Eliminar ${method}`,
+      `¿Seguro que deseas eliminar los datos configurados de ${method}?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Sí, Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            const updatedConfig = { ...paymentConfig };
+            delete updatedConfig[method];
+            setPaymentConfig(updatedConfig);
+            if (selectedConfigMethod === method) {
+              setSelectedConfigMethod(null);
+            }
+            setSavingConfig(true);
+            try {
+              const payload = JSON.stringify(updatedConfig);
+              await loansApi.updatePaymentMethods({ payment_methods_json: payload });
+              await setPersistedPaymentConfig(updatedConfig);
+              if (onSuccess) onSuccess(updatedConfig);
+              Alert.alert('Eliminado', `Se eliminó ${method} de tus datos de pago.`);
+            } catch (err) {
+              Alert.alert('Error', 'No se pudo guardar la eliminación en el servidor. Intenta presionar "Guardar Todo".');
+            } finally {
+              setSavingConfig(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const loadData = async () => {
     setLoadingInitial(true);
     try {
-      const [pmRes, banksRes] = await Promise.all([
-        loansApi.getPaymentMethods().catch(() => ({})),
+      let apiSucceeded = false;
+      let pmRes = null;
+      const [pmResult, banksRes] = await Promise.all([
+        loansApi.getPaymentMethods().then((r) => { apiSucceeded = true; return r; }).catch(() => null),
         loansApi.getBanks().catch(() => null),
       ]);
+      pmRes = pmResult;
 
-      if (pmRes?.payment_methods_json) {
-        try {
-          const parsed = JSON.parse(pmRes.payment_methods_json);
-          setPaymentConfig(parsed);
-          await setPersistedPaymentConfig(parsed);
-        } catch (_) {
-          setPaymentConfig({});
+      if (apiSucceeded) {
+        let parsed = {};
+        if (pmRes?.payment_methods_json) {
+          try {
+            const tmp = JSON.parse(pmRes.payment_methods_json);
+            if (tmp && typeof tmp === 'object') parsed = tmp;
+          } catch (_) {
+            parsed = {};
+          }
         }
+        // Limpiar entradas vacías o incompletas que no estén realmente configuradas
+        const cleaned = {};
+        Object.keys(parsed).forEach((k) => {
+          if (isMethodConfigured(k, parsed)) {
+            cleaned[k] = parsed[k];
+          }
+        });
+        setPaymentConfig(cleaned);
+        await setPersistedPaymentConfig(cleaned);
       } else if (initialConfig && Object.keys(initialConfig).length > 0) {
         setPaymentConfig(initialConfig);
       } else {
         const cached = await getPersistedPaymentConfig();
-        if (cached && Object.keys(cached).length > 0) {
-          setPaymentConfig(cached);
-        }
+        setPaymentConfig(cached && typeof cached === 'object' ? cached : {});
       }
 
       if (Array.isArray(banksRes) && banksRes.length > 0) {
@@ -486,13 +549,13 @@ export default function PaymentConfigModal({
                 </Text>
 
                 {AVAILABLE_PAYMENT_METHODS.map((method) => {
-                  const isConfigured = !!paymentConfig[method];
+                  const isConfigured = isMethodConfigured(method);
                   const isDisabled =
                     method !== 'Pago Móvil' &&
                     method !== 'Transferencia Bancaria' &&
                     method !== 'Efectivo USD';
                   return (
-                    <TouchableOpacity
+                    <View
                       key={method}
                       style={[
                         styles.input,
@@ -500,38 +563,66 @@ export default function PaymentConfigModal({
                           flexDirection: 'row',
                           justifyContent: 'space-between',
                           alignItems: 'center',
+                          paddingVertical: 0,
+                          paddingHorizontal: 0,
                         },
                         isDisabled && { opacity: 0.5 },
                       ]}
-                      onPress={() => {
-                        if (isDisabled) {
-                          Alert.alert('En desarrollo', 'Esta opción de pago aún no está implementada.');
-                          return;
-                        }
-                        setSelectedConfigMethod(method);
-                      }}
-                      activeOpacity={isDisabled ? 1 : 0.7}
                     >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        {method === 'Pago Móvil' ? (
-                          <Ionicons name="phone-portrait-outline" size={17} color="#38bdf8" />
-                        ) : method === 'Transferencia Bancaria' ? (
-                          <Ionicons name="swap-horizontal" size={19} color="#818cf8" />
-                        ) : method === 'Efectivo USD' ? (
-                          <Ionicons name="cash-outline" size={18} color="#10b981" />
-                        ) : (
-                          <Ionicons name="card-outline" size={17} color="#94a3b8" />
+                      <TouchableOpacity
+                        style={{
+                          flex: 1,
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          paddingVertical: 14,
+                          paddingLeft: 14,
+                          paddingRight: isConfigured ? 8 : 14,
+                        }}
+                        onPress={() => {
+                          if (isDisabled) {
+                            Alert.alert('En desarrollo', 'Esta opción de pago aún no está implementada.');
+                            return;
+                          }
+                          setSelectedConfigMethod(method);
+                        }}
+                        activeOpacity={isDisabled ? 1 : 0.7}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          {method === 'Pago Móvil' ? (
+                            <Ionicons name="phone-portrait-outline" size={17} color="#38bdf8" />
+                          ) : method === 'Transferencia Bancaria' ? (
+                            <Ionicons name="swap-horizontal" size={19} color="#818cf8" />
+                          ) : method === 'Efectivo USD' ? (
+                            <Ionicons name="cash-outline" size={18} color="#10b981" />
+                          ) : (
+                            <Ionicons name="card-outline" size={17} color="#94a3b8" />
+                          )}
+                          <Text style={[{ color: '#fff' }, isDisabled && { color: '#94a3b8' }]}>
+                            {method}
+                          </Text>
+                        </View>
+                        {isConfigured && (
+                          <Text style={{ color: '#10b981', fontSize: 12, fontWeight: '700' }}>
+                            ✓ Configurado
+                          </Text>
                         )}
-                        <Text style={[{ color: '#fff' }, isDisabled && { color: '#94a3b8' }]}>
-                          {method}
-                        </Text>
-                      </View>
-                      {isConfigured && (
-                        <Text style={{ color: '#10b981', fontSize: 12, fontWeight: '700' }}>
-                          ✓ Configurado
-                        </Text>
+                      </TouchableOpacity>
+                      {isConfigured && !isDisabled && (
+                        <TouchableOpacity
+                          onPress={() => handleDeleteMethod(method)}
+                          style={{
+                            paddingVertical: 12,
+                            paddingHorizontal: 12,
+                            borderLeftWidth: 1,
+                            borderLeftColor: 'rgba(255,255,255,0.08)',
+                          }}
+                          activeOpacity={0.7}
+                        >
+                          <Ionicons name="trash-outline" size={18} color="#f87171" />
+                        </TouchableOpacity>
                       )}
-                    </TouchableOpacity>
+                    </View>
                   );
                 })}
 
@@ -1340,13 +1431,36 @@ export default function PaymentConfigModal({
                   </View>
                 )}
 
-                <View style={styles.modalActions}>
+                <View style={[styles.modalActions, { flexDirection: 'column', gap: 10 }]}>
                   <TouchableOpacity
                     style={[styles.modalSubmit, { width: '100%' }]}
                     onPress={handleConfirmConfigMethod}
                   >
                     <Text style={styles.modalSubmitText}>Confirmar</Text>
                   </TouchableOpacity>
+                  {isMethodConfigured(selectedConfigMethod) && (
+                    <TouchableOpacity
+                      style={{
+                        width: '100%',
+                        paddingVertical: 11,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: 'rgba(248, 113, 113, 0.45)',
+                        backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                        alignItems: 'center',
+                        flexDirection: 'row',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                      onPress={() => handleDeleteMethod(selectedConfigMethod)}
+                      disabled={savingConfig}
+                    >
+                      <Ionicons name="trash-outline" size={16} color="#f87171" />
+                      <Text style={{ color: '#f87171', fontWeight: '700', fontSize: 14 }}>
+                        Eliminar {selectedConfigMethod}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </>
             )}
