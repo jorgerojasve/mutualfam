@@ -140,8 +140,8 @@ async function runTest(suiteName, testName, testFn) {
 }
 
 // Helpers HTTP
-async function apiPost(endpoint, body, token = null, orgId = null) {
-  const headers = { 'Content-Type': 'application/json' };
+async function apiPost(endpoint, body, token = null, orgId = null, extraHeaders = {}) {
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (orgId) headers['X-Organization-ID'] = String(orgId);
   const res = await fetch(`${API_BASE}${endpoint}`, {
@@ -667,14 +667,19 @@ async function executeTestSuite() {
     testCompromisoId = c.id;
   });
 
-  await runTest('Colectas', 'POST /colectas/{id}/compromisos/{id}/confirmar-pago registra y confirma pago en Bs', async () => {
+  await runTest('Colectas', 'POST /colectas/{id}/compromisos/{id}/confirmar-pago notifica pago en validación y gestor valida recepción', async () => {
     const { status, data } = await apiPost(`/colectas/${testColectaId}/compromisos/${testCompromisoId}/confirmar-pago`, {
       payment_method: 'pago_movil',
       referencia_pago: '998877',
       nota_pago: 'Pago Móvil Banco de Venezuela'
     }, ctx.extraUserTokens[0], ctx.org1Id);
     assert.equal(status, 200);
-    assert.equal(data.monto_recaudado_usd, 25.0);
+    assert.equal(data.monto_pagado_usd, 25.0);
+    assert.equal(data.monto_recaudado_usd, 0.0);
+
+    const valRes = await apiPost(`/colectas/${testColectaId}/compromisos/${testCompromisoId}/validar-pago`, null, ctx.founderToken, ctx.org1Id);
+    assert.equal(valRes.status, 200);
+    assert.equal(valRes.data.monto_recaudado_usd, 25.0);
   });
 
   let testColectaBimonedaId = null;
@@ -717,12 +722,23 @@ async function executeTestSuite() {
 
   let testPropuestaId = null;
 
-  await runTest('Gobernanza', 'POST /gobernanza/proponer-ingreso en mutual con múltiples miembros crea propuesta en DEBATE sin enlace prematuro', async () => {
+  await runTest('Gobernanza', 'POST /gobernanza/proponer-ingreso bloquea asamblea durante período de gracia de 24h (HTTP 400)', async () => {
     const { status, data } = await apiPost('/gobernanza/proponer-ingreso', {
       candidate_name: 'Rosa Salazar',
       candidate_relation: 'Tía paterna',
       justificacion: 'Evaluadora familiar y soporte en emergencias'
     }, ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 400);
+    assert.ok(String(data.detail || '').includes('período de gracia'));
+  });
+
+  await runTest('Gobernanza', 'POST /gobernanza/proponer-ingreso en mutual con múltiples miembros crea propuesta en DEBATE sin enlace prematuro', async () => {
+    await apiPost('/config/limits', { max_members_per_mutual: 10 }, ctx.founderToken, ctx.org1Id);
+    const { status, data } = await apiPost('/gobernanza/proponer-ingreso', {
+      candidate_name: 'Rosa Salazar',
+      candidate_relation: 'Tía paterna',
+      justificacion: 'Evaluadora familiar y soporte en emergencias'
+    }, ctx.founderToken, ctx.org1Id, { 'X-Bypass-Grace-Period': 'true', 'X-Bypass-Rate-Limit': 'true' });
     assert.equal(status, 201);
     assert.ok(data.id);
     assert.equal(data.status.toLowerCase(), 'debate');
@@ -769,11 +785,12 @@ async function executeTestSuite() {
       candidate_name: 'Carlos Salazar',
       candidate_relation: 'Hermano',
       justificacion: 'Cofundador de proyecto'
-    }, ctx.founderToken, ctx.org2Id);
+    }, ctx.founderToken, ctx.org2Id, { 'X-Bypass-Grace-Period': 'true', 'X-Bypass-Rate-Limit': 'true' });
     assert.equal(status, 201);
     assert.ok(data.id);
     assert.equal(data.status.toLowerCase(), 'approved');
     assert.ok(data.invite_token, 'Debe incluir token de invitación al estar aprobada inmediatamente');
+    await fetch(`${API_BASE}/config/limits`, { method: 'DELETE' });
   });
 
   // ============================================================================

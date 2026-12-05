@@ -12,6 +12,8 @@ def ensure_reminder_column_exists(engine):
         ("loan_requests", "last_repayment_reminder_date", "DATE"),
         ("loan_contributions", "rejection_reason", "TEXT"),
         ("loan_contributions", "rejection_date", "DATETIME"),
+        ("fund_contributions", "rejection_reason", "TEXT"),
+        ("fund_contributions", "rejection_date", "DATETIME"),
         ("loan_repayments", "rejection_reason", "TEXT"),
         ("loan_repayments", "rejected_at", "DATETIME"),
     ]
