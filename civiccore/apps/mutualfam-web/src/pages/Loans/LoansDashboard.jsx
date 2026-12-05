@@ -1,20 +1,65 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { loansApi, useAuthStore } from '@civiccore/sdk';
+import { loansApi, useAuthStore, eventBus } from '@civiccore/sdk';
 import { X, Check, Copy, WifiOff, RefreshCw } from 'lucide-react';
 import { VENEZUELAN_BANKS, getBankLabel } from '../../utils/banks.js';
 import { formatVE, parseVEAmount } from '../../utils/currency.js';
+import { formatDateTime } from '../../utils/dates.js';
+import {
+  formatCashPaymentSummary,
+  hasConfiguredPaymentMethods as checkConfiguredPaymentMethods,
+  getAvailablePaymentMethods,
+  loadUserPaymentConfig,
+} from '../../utils/paymentConfig.js';
+import CashDeliveryCard from '../../components/Common/CashDeliveryCard.jsx';
+import BankTransferCard from '../../components/Common/BankTransferCard.jsx';
+import CashPayrollInput from '../../components/Common/CashPayrollInput.jsx';
+import PaymentConfigModal from '../../components/Common/PaymentConfigModal.jsx';
 import { OfflineEmptyState, OfflineNoticeBanner } from '../../components/Common/OfflineEmptyState.jsx';
 
+const getInitialCachedLoans = () => {
+  try {
+    const raw = localStorage.getItem('auth_user_org');
+    const org = raw ? JSON.parse(raw) : null;
+    const orgId = org?.id || org?.activeOrg?.id;
+    if (orgId) {
+      const cached = localStorage.getItem(`cached_loans_${orgId}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    }
+  } catch (_) {}
+  return [];
+};
+
+const isContribInCashUsd = (contrib, loan) => {
+  if (!contrib) return false;
+  const pm = String(contrib.payment_method || '').toLowerCase().trim();
+  if (pm === 'efectivo usd' || pm === 'efectivo_usd' || pm === 'efectivo' || pm.includes('efectivo')) {
+    return true;
+  }
+  if (loan?.accepted_payment_methods && Array.isArray(loan.accepted_payment_methods)) {
+    const methods = loan.accepted_payment_methods;
+    if (methods.includes('Efectivo USD') && !methods.includes('Pago Móvil') && !methods.includes('Transferencia Bancaria')) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export default function LoansDashboard() {
-  const [loans, setLoans] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialLoans = getInitialCachedLoans();
+  const [loans, setLoans] = useState(initialLoans);
+  const [loading, setLoading] = useState(initialLoans.length === 0);
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [amount, setAmount] = useState('');
   const [loanCurrency, setLoanCurrency] = useState(() => localStorage.getItem('loan_currency_pref') || 'USD'); // 'USD' | 'VES'
   const [motive, setMotive] = useState('');
   const [estimatedDate, setEstimatedDate] = useState('');
+  const [acceptedMethods, setAcceptedMethods] = useState([]);
+  const [submittingLoan, setSubmittingLoan] = useState(false);
 
   // Estados homologados con Android (Tasa BCV, Filtro Vigentes/Historial, Datos de Pago)
   const [bcvRate, setBcvRate] = useState(null);
@@ -38,6 +83,9 @@ export default function LoansDashboard() {
   const [selectedContrib, setSelectedContrib] = useState(null);
   const [notifyMethod, setNotifyMethod] = useState('Pago Móvil');
   const [referenceText, setReferenceText] = useState('');
+  const [cashPayroll, setCashPayroll] = useState({});
+  const [cashSerials, setCashSerials] = useState('');
+  const [cashDeliveryNote, setCashDeliveryNote] = useState('');
   const [notifying, setNotifying] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
   const [receiptFile, setReceiptFile] = useState(null);
@@ -49,6 +97,9 @@ export default function LoansDashboard() {
   const [repayAmount, setRepayAmount] = useState('');
   const [repayMethod, setRepayMethod] = useState('Pago Móvil');
   const [repayReference, setRepayReference] = useState('');
+  const [repayCashPayroll, setRepayCashPayroll] = useState({});
+  const [repayCashSerials, setRepayCashSerials] = useState('');
+  const [repayCashDeliveryNote, setRepayCashDeliveryNote] = useState('');
   const [repayReceiptFile, setRepayReceiptFile] = useState(null);
   const [repayReceiptPreview, setRepayReceiptPreview] = useState(null);
   const [repaying, setRepaying] = useState(false);
@@ -60,8 +111,8 @@ export default function LoansDashboard() {
   const { user, activeOrg, isOffline } = useAuthStore();
   const [connectionError, setConnectionError] = useState(false);
 
-  const fetchLoans = async () => {
-    setLoading(true);
+  const fetchLoans = async (silent = false) => {
+    if (!silent) setLoading(true);
     setConnectionError(false);
     setError('');
     try {
@@ -95,7 +146,7 @@ export default function LoansDashboard() {
         setError(err.message || 'Error al cargar los préstamos.');
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -119,23 +170,45 @@ export default function LoansDashboard() {
   };
 
   const hasConfiguredPaymentMethods = (config = paymentConfig) => {
-    if (!config || typeof config !== 'object') return false;
-    return Object.entries(config).some(([method, val]) => {
-      if (method === 'Pago Móvil') {
-        return val && typeof val === 'object' && Boolean(val.banco) && Boolean(val.cedula) && Boolean(val.telefono);
-      }
-      return typeof val === 'string' && val.trim().length > 0;
-    });
+    return checkConfiguredPaymentMethods(config);
   };
 
   useEffect(() => {
     if (activeOrg?.id) {
-      fetchLoans();
+      try {
+        const cached = localStorage.getItem(`cached_loans_${activeOrg.id}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setLoans(parsed);
+            setLoading(false);
+          }
+        }
+      } catch (_) {}
+      fetchLoans(loans.length > 0);
       fetchPaymentConfig();
     } else {
       setLoans([]);
       setLoading(false);
     }
+  }, [activeOrg?.id]);
+
+  // Suscripción WebSocket a eventos de préstamos en vivo
+  useEffect(() => {
+    if (!activeOrg?.id) return;
+    const handleLoansUpdate = () => {
+      fetchLoans(true);
+      fetchPaymentConfig();
+    };
+
+    const unsubs = [
+      eventBus.subscribe('LOANS_CHANGED', handleLoansUpdate),
+      eventBus.subscribe('RECONNECTED', handleLoansUpdate),
+    ];
+
+    return () => {
+      unsubs.forEach(unsub => unsub && unsub());
+    };
   }, [activeOrg?.id]);
 
   useEffect(() => {
@@ -160,6 +233,16 @@ export default function LoansDashboard() {
         const calculatedUsd = parsed / bcvRate;
         setAmount(formatVE(calculatedUsd));
       }
+    }
+    if (newCurr === 'VES') {
+      const available = getAvailablePaymentMethods(paymentConfig);
+      const bsMethods = available.filter(m => m === 'Pago Móvil' || m === 'Transferencia Bancaria');
+      setAcceptedMethods(prev => {
+        if (prev.includes('Efectivo USD')) {
+          return bsMethods.length > 0 ? bsMethods : [];
+        }
+        return prev;
+      });
     }
     setLoanCurrency(newCurr);
     try {
@@ -242,12 +325,99 @@ export default function LoansDashboard() {
     }
   };
 
+  // Abrir Modal de Solicitud de Préstamo validando que existan métodos configurados
+  const handleOpenLoanRequest = async () => {
+    try {
+      const latestConfig = await loadUserPaymentConfig(paymentConfig);
+      setPaymentConfig(latestConfig || {});
+      if (!checkConfiguredPaymentMethods(latestConfig)) {
+        if (window.confirm('Debes registrar al menos un método de pago antes de solicitar un préstamo para que los miembros de la mutual puedan transferirte o desembolsarte los fondos.\n\n¿Deseas configurar tus datos de pago ahora?')) {
+          setShowConfigModal(true);
+        }
+        return;
+      }
+      const userAvail = getAvailablePaymentMethods(latestConfig);
+      if (userAvail.length === 0) {
+        if (window.confirm('No tienes ningún método de pago configurado con datos completos.\n\n¿Deseas configurar tus datos de pago ahora?')) {
+          setShowConfigModal(true);
+        }
+        return;
+      }
+      const bsMethods = userAvail.filter(m => m === 'Pago Móvil' || m === 'Transferencia Bancaria');
+      const hasUsd = userAvail.includes('Efectivo USD');
+      let initialAccepted = [];
+      if (loanCurrency === 'VES') {
+        initialAccepted = bsMethods;
+      } else {
+        initialAccepted = bsMethods.length > 0 ? bsMethods : (hasUsd ? ['Efectivo USD'] : []);
+      }
+      setAcceptedMethods(initialAccepted);
+      setShowModal(true);
+    } catch (err) {
+      console.warn('Error al verificar datos de pago para préstamo:', err);
+      setShowModal(true);
+    }
+  };
+
+  // Alternar método de pago asegurando que esté debidamente cargado
+  const toggleLoanMethod = (m) => {
+    const available = getAvailablePaymentMethods(paymentConfig);
+    const isConfigured = available.includes(m);
+    if (!isConfigured) {
+      if (window.confirm(`Aún no has configurado tus datos para ${m}.\n\n¿Deseas ir a "⚙️ Mis Datos de Pago" para cargarlos ahora?`)) {
+        setShowConfigModal(true);
+      }
+      return;
+    }
+    const isCashUsd = m === 'Efectivo USD';
+    const isBs = m === 'Pago Móvil' || m === 'Transferencia Bancaria';
+
+    setAcceptedMethods((prev) => {
+      const isCurrentlySelected = prev.includes(m);
+      if (isCurrentlySelected) {
+        return prev.filter((item) => item !== m);
+      } else {
+        if (isCashUsd) {
+          // Si se selecciona efectivo en dólares debe deseleccionarse pago móvil y transferencia
+          return ['Efectivo USD'];
+        } else if (isBs) {
+          // Si se selecciona pago móvil o transferencia debe deseleccionarse efectivo dólares
+          return [...prev.filter((item) => item !== 'Efectivo USD'), m];
+        } else {
+          return [...prev, m];
+        }
+      }
+    });
+  };
+
   const handleCreateRequest = async (e) => {
     e.preventDefault();
     if (!activeOrg) {
       alert("Debes pertenecer a una mutual activa para solicitar préstamos.");
       return;
     }
+    const latestConfig = await loadUserPaymentConfig(paymentConfig);
+    setPaymentConfig(latestConfig || {});
+    if (!checkConfiguredPaymentMethods(latestConfig)) {
+      if (window.confirm('Debes registrar al menos un método de pago antes de solicitar un préstamo.\n\n¿Deseas configurarlos ahora?')) {
+        setShowConfigModal(true);
+      }
+      return;
+    }
+    const available = getAvailablePaymentMethods(latestConfig);
+    const validAccepted = (acceptedMethods || []).filter((m) => available.includes(m));
+    if (validAccepted.length === 0) {
+      alert("Debes seleccionar al menos un método de pago con datos cargados que aceptas para recibir el préstamo.");
+      return;
+    }
+
+    const hasBs = validAccepted.includes('Pago Móvil') || validAccepted.includes('Transferencia Bancaria');
+    const hasUsd = validAccepted.includes('Efectivo USD');
+    if (hasBs && hasUsd) {
+      alert("La solicitud de préstamos no puede mezclar métodos de pago en bolívares con métodos de pago en dólares.");
+      return;
+    }
+
     const parsedAmount = parseVEAmount(amount);
     if (!parsedAmount || isNaN(parsedAmount) || parsedAmount <= 0) {
       alert("Por favor ingresa un monto válido mayor a 0.");
@@ -269,19 +439,24 @@ export default function LoansDashboard() {
       return;
     }
 
+    setSubmittingLoan(true);
     try {
       await loansApi.createLoan({
         amount_usd: roundedUsd,
         motive,
-        estimated_repayment_date: estimatedDate || null
+        estimated_repayment_date: estimatedDate || null,
+        accepted_payment_methods: validAccepted,
       });
       setShowModal(false);
       setAmount('');
       setMotive('');
       setEstimatedDate('');
+      setAcceptedMethods([]);
       fetchLoans();
     } catch (err) {
       alert("Error: " + (err.message || 'No se pudo crear la solicitud'));
+    } finally {
+      setSubmittingLoan(false);
     }
   };
 
@@ -349,8 +524,19 @@ export default function LoansDashboard() {
       alert("Debes seleccionar el método de pago.");
       return;
     }
-    if (!referenceText.trim() && !receiptFile) {
-      alert("Por favor ingresa el número de referencia del pago.");
+
+    const isEfectivoUsd = notifyMethod === 'Efectivo USD';
+    let refToSave = referenceText.trim();
+    if (isEfectivoUsd) {
+      const cashSummary = formatCashPaymentSummary(cashPayroll, cashSerials, cashDeliveryNote);
+      refToSave = refToSave || cashSummary.shortRef;
+      if (cashSummary.fullNote && !refToSave.includes(cashSummary.fullNote)) {
+        refToSave = `${refToSave} [${cashSummary.fullNote}]`;
+      }
+    }
+
+    if (!refToSave && !receiptFile) {
+      alert("Por favor ingresa el número de referencia del pago o desglose de efectivo.");
       return;
     }
 
@@ -364,13 +550,16 @@ export default function LoansDashboard() {
 
       await loansApi.notifyPayment(selectedContrib.id, {
         payment_method: notifyMethod,
-        reference_text: referenceText.trim() || undefined,
+        reference_text: refToSave || undefined,
         receipt_url: finalReceiptUrl || undefined
       });
       setShowNotifyModal(false);
       setSelectedContrib(null);
       setSelectedLoan(null);
       setReferenceText('');
+      setCashPayroll({});
+      setCashSerials('');
+      setCashDeliveryNote('');
       setReceiptFile(null);
       setReceiptPreview(null);
       alert("¡Pago notificado exitosamente! El solicitante verificará la recepción del dinero.");
@@ -414,16 +603,22 @@ export default function LoansDashboard() {
     setSelectedRepayContrib(c);
     setSelectedLoan(loan);
     setRepayAmount(String(c.amount_usd || ''));
-    let defaultMethod = 'Pago Móvil';
-    if (c.funder_payment_methods_json) {
-      try {
-        const methods = Object.keys(JSON.parse(c.funder_payment_methods_json));
-        if (methods.length > 0) {
-          defaultMethod = methods.includes('Pago Móvil') ? 'Pago Móvil' : methods[0];
-        }
-      } catch (_) {}
+    
+    // Regla: Las devoluciones de dólares en efectivo deben ser en dólares en efectivo
+    const isCashOriginal = isContribInCashUsd(c, loan);
+    if (isCashOriginal) {
+      setRepayMethod('Efectivo USD');
+    } else {
+      let defaultMethod = 'Pago Móvil';
+      if (c.funder_payment_methods_json) {
+        try {
+          const methods = Object.keys(JSON.parse(c.funder_payment_methods_json));
+          if (methods.includes('Pago Móvil')) defaultMethod = 'Pago Móvil';
+          else if (methods.includes('Transferencia Bancaria')) defaultMethod = 'Transferencia Bancaria';
+        } catch (_) {}
+      }
+      setRepayMethod(defaultMethod);
     }
-    setRepayMethod(defaultMethod);
     setRepayReference('');
     setRepayReceiptFile(null);
     setRepayReceiptPreview(null);
@@ -437,10 +632,29 @@ export default function LoansDashboard() {
       alert("Debes elegir el método de pago y el monto a devolver.");
       return;
     }
+    const isCashOriginal = isContribInCashUsd(selectedRepayContrib, selectedLoan);
+    if (isCashOriginal && repayMethod !== 'Efectivo USD') {
+      alert("Las devoluciones de aportes en dólares en efectivo deben ser en dólares en efectivo.");
+      return;
+    }
+    if (!isCashOriginal && repayMethod === 'Efectivo USD') {
+      alert("Las devoluciones de aportes en bolívares deben realizarse mediante Pago Móvil o Transferencia Bancaria.");
+      return;
+    }
     const parsedAmount = parseFloat(repayAmount);
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
       alert("Por favor ingresa un monto válido a devolver.");
       return;
+    }
+
+    const isEfectivoUsd = repayMethod === 'Efectivo USD';
+    let refToSave = repayReference.trim();
+    if (isEfectivoUsd) {
+      const cashSummary = formatCashPaymentSummary(repayCashPayroll, repayCashSerials, repayCashDeliveryNote);
+      refToSave = refToSave || cashSummary.shortRef;
+      if (cashSummary.fullNote && !refToSave.includes(cashSummary.fullNote)) {
+        refToSave = `${refToSave} [${cashSummary.fullNote}]`;
+      }
     }
 
     setRepaying(true);
@@ -454,7 +668,7 @@ export default function LoansDashboard() {
       await loansApi.notifyRepayment(selectedRepayContrib.id, {
         amount_usd: parsedAmount,
         payment_method: repayMethod,
-        reference_text: repayReference.trim() || undefined,
+        reference_text: refToSave || undefined,
         receipt_url: finalReceiptUrl || undefined
       });
       setShowRepayModal(false);
@@ -462,6 +676,9 @@ export default function LoansDashboard() {
       setSelectedLoan(null);
       setRepayAmount('');
       setRepayReference('');
+      setRepayCashPayroll({});
+      setRepayCashSerials('');
+      setRepayCashDeliveryNote('');
       setRepayReceiptFile(null);
       setRepayReceiptPreview(null);
       alert("¡Devolución notificada! El aportante validará la recepción.");
@@ -558,7 +775,7 @@ export default function LoansDashboard() {
             </button>
             <button
               type="button"
-              onClick={() => setShowModal(true)}
+              onClick={handleOpenLoanRequest}
               style={{
                 backgroundColor: '#2563eb',
                 border: 'none',
@@ -967,7 +1184,11 @@ export default function LoansDashboard() {
                     
                     <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: '1.25rem', marginTop: 'auto' }}>
                       {isMine ? (
-                         loan.status === 'pending' ? (
+                         loan.status !== 'repaid' &&
+                         loan.status !== 'cancelled' &&
+                         (loan.amount_paid || 0) === 0 &&
+                         (loan.amount_verified || 0) === 0 &&
+                         !(loan.contributions || []).some(c => ['paid', 'verified', 'repay_notified', 'repaid'].includes(c.status)) ? (
                            <button className="w-full btn btn-danger" onClick={() => handleCancelLoan(loan.id)}>
                              Cancelar Solicitud
                            </button>
@@ -1003,19 +1224,82 @@ export default function LoansDashboard() {
         </div>
       )}
 
-      {/* Modal para Solicitar Préstamo */}
-      {showModal && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
-          <div className="glass-panel animate-slide-up modal-scrollable" style={{
-            width: '100%',
-            maxWidth: '500px',
-            padding: '1.75rem 2rem 1.75rem 1.75rem',
-            maxHeight: '90vh',
-            overflowY: 'auto',
-            scrollbarGutter: 'stable'
-          }}>
-            <h2 className="text-gradient" style={{ fontSize: '1.4rem', marginBottom: '1.25rem' }}>Solicitar Préstamo</h2>
-            <form onSubmit={handleCreateRequest} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', paddingRight: '6px' }}>
+      {/* Modal para Solicitar Préstamo (Portal Z-Index 99999 + Botón X + Backdrop click) */}
+      {showModal && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '12px',
+            boxSizing: 'border-box',
+          }}
+          onClick={() => setShowModal(false)}
+        >
+          <div
+            className="glass-panel animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '520px',
+              padding: '1.5rem',
+              maxHeight: 'min(92vh, 680px)',
+              display: 'flex',
+              flexDirection: 'column',
+              boxSizing: 'border-box',
+              position: 'relative',
+              borderRadius: '16px',
+            }}
+          >
+            {/* Header con botón X para cerrar siempre accesible */}
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '1rem',
+              paddingBottom: '0.75rem',
+              borderBottom: '1px solid var(--border-light)',
+              flexShrink: 0,
+            }}>
+              <h2 className="text-gradient" style={{ fontSize: '1.35rem', margin: 0 }}>
+                Solicitar Préstamo
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '4px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: '6px',
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleCreateRequest}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                gap: '1rem',
+                paddingRight: '4px',
+              }}
+            >
               <div style={{
                 backgroundColor: 'rgba(0, 0, 0, 0.22)',
                 border: '1px solid var(--border-light)',
@@ -1164,36 +1448,176 @@ export default function LoansDashboard() {
                   style={{ resize: 'none' }}
                 ></textarea>
               </div>
+
+              <div>
+                <label className="form-label" style={{ marginBottom: '0.4rem', display: 'block' }}>
+                  Métodos de Pago que Aceptas para Recibir el Préstamo *
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {['Pago Móvil', 'Transferencia Bancaria', 'Efectivo USD'].map((m) => {
+                    const isConfigured = getAvailablePaymentMethods(paymentConfig).includes(m);
+                    const isSelected = acceptedMethods.includes(m);
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => toggleLoanMethod(m)}
+                        title={!isConfigured ? `Debes configurar tus datos de ${m} primero` : ''}
+                        style={{
+                          padding: '7px 12px',
+                          borderRadius: '8px',
+                          border: isSelected
+                            ? '1.5px solid #10b981'
+                            : isConfigured
+                              ? '1px solid var(--border-light)'
+                              : '1px dashed #64748b',
+                          backgroundColor: isSelected
+                            ? 'rgba(16, 185, 129, 0.22)'
+                            : isConfigured
+                              ? 'rgba(255, 255, 255, 0.05)'
+                              : 'rgba(0, 0, 0, 0.35)',
+                          color: isSelected
+                            ? '#34d399'
+                            : isConfigured
+                              ? '#e2e8f0'
+                              : '#94a3b8',
+                          fontSize: '0.82rem',
+                          fontWeight: '600',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          opacity: isConfigured ? 1 : 0.65,
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        {isSelected ? '✓ ' : isConfigured ? '+ ' : '⚙️ '}
+                        {m}
+                        {!isConfigured && (
+                          <span style={{ fontSize: '0.7rem', color: '#f59e0b', fontWeight: '500' }}>
+                            (Sin datos)
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {acceptedMethods.length === 0 ? (
+                  <p style={{ color: '#ef4444', fontSize: '0.78rem', margin: '6px 0 0 0', fontWeight: '500' }}>
+                    ⚠️ Debes seleccionar al menos un método de pago configurado.
+                  </p>
+                ) : (
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
+                    Los miembros verán tus datos correspondientes a estos métodos para transferirte el dinero.
+                  </span>
+                )}
+              </div>
               
-              <div className="flex justify-between items-center mt-6" style={{ paddingRight: '2px' }}>
+              {/* Footer fijado siempre visible */}
+              <div
+                className="flex justify-between items-center mt-4 pt-3"
+                style={{
+                  borderTop: '1px solid var(--border-light)',
+                  flexShrink: 0,
+                  gap: '10px',
+                }}
+              >
                 <button 
                   type="button" 
                   onClick={() => setShowModal(false)}
                   className="btn btn-secondary"
+                  style={{ minWidth: '100px' }}
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Enviar Solicitud
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submittingLoan || acceptedMethods.length === 0}
+                  style={{
+                    backgroundColor: acceptedMethods.length === 0 ? '#475569' : undefined,
+                    cursor: acceptedMethods.length === 0 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {submittingLoan ? 'Enviando...' : 'Enviar Solicitud'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* Modal para Prometer Aporte (Web / iPhone) */}
-      {showPledgeModal && selectedLoan && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '1rem' }}>
-          <div className="glass-panel animate-slide-up modal-scrollable" style={{
-            width: '100%',
-            maxWidth: '480px',
-            padding: '1.75rem 2rem 1.75rem 1.75rem',
-            maxHeight: '90vh',
-            overflowY: 'auto',
-            scrollbarGutter: 'stable'
-          }}>
-            <h2 className="text-gradient" style={{ fontSize: '1.35rem', marginBottom: '0.65rem' }}>Prometer Aporte 🤝</h2>
+      {/* Modal para Prometer Aporte (Web / iPhone) (Portal Z-Index 99999 + Botón X + Backdrop click) */}
+      {showPledgeModal && selectedLoan && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '12px',
+            boxSizing: 'border-box',
+          }}
+          onClick={() => {
+            setShowPledgeModal(false);
+            setSelectedLoan(null);
+          }}
+        >
+          <div
+            className="glass-panel animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              padding: '1.5rem',
+              maxHeight: 'min(92vh, 600px)',
+              display: 'flex',
+              flexDirection: 'column',
+              boxSizing: 'border-box',
+              position: 'relative',
+              borderRadius: '16px',
+            }}
+          >
+            {/* Header con botón X */}
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '0.75rem',
+              paddingBottom: '0.75rem',
+              borderBottom: '1px solid var(--border-light)',
+              flexShrink: 0,
+            }}>
+              <h2 className="text-gradient" style={{ fontSize: '1.35rem', margin: 0 }}>
+                Prometer Aporte 🤝
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPledgeModal(false);
+                  setSelectedLoan(null);
+                }}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '4px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: '6px',
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
             <p className="text-secondary" style={{ fontSize: '0.9rem', marginBottom: '0.5rem' }}>
               Vas a aportar al préstamo de: <strong>{selectedLoan.requester_name}</strong>
             </p>
@@ -1201,7 +1625,18 @@ export default function LoansDashboard() {
               Faltan por fondear: ${Math.max(0, selectedLoan.amount_usd - ((selectedLoan.amount_pledged || 0) + (selectedLoan.amount_paid || 0) + (selectedLoan.amount_verified || 0))).toFixed(2)} (de ${selectedLoan.amount_usd} solicitados)
             </p>
 
-            <form onSubmit={handlePledgeSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', paddingRight: '6px' }}>
+            <form
+              onSubmit={handlePledgeSubmit}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                gap: '1.25rem',
+                paddingRight: '4px',
+              }}
+            >
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label">Monto a aportar (USD)</label>
                 <input 
@@ -1216,7 +1651,15 @@ export default function LoansDashboard() {
                 />
               </div>
 
-              <div className="flex justify-between items-center mt-6">
+              {/* Footer fijado siempre visible */}
+              <div
+                className="flex justify-between items-center mt-4 pt-3"
+                style={{
+                  borderTop: '1px solid var(--border-light)',
+                  flexShrink: 0,
+                  gap: '10px',
+                }}
+              >
                 <button 
                   type="button" 
                   onClick={() => {
@@ -1224,6 +1667,7 @@ export default function LoansDashboard() {
                     setSelectedLoan(null);
                   }}
                   className="btn btn-secondary"
+                  style={{ minWidth: '100px' }}
                 >
                   Cancelar
                 </button>
@@ -1233,173 +1677,21 @@ export default function LoansDashboard() {
               </div>
             </form>
           </div>
-        </div>
-      )}
-
-      {/* Modal Configurar Datos de Pago */}
-      {showConfigModal && createPortal(
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-            display: 'grid',
-            placeItems: 'center',
-            zIndex: 99999,
-            padding: '1rem',
-          }}
-          onClick={() => setShowConfigModal(false)}
-        >
-          <div
-            style={{
-              backgroundColor: '#1e293b',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              borderRadius: '16px',
-              padding: '1.5rem',
-              maxWidth: '28rem',
-              width: '100%',
-              color: '#f8fafc',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: '700' }}>Datos de Pago</h3>
-              <button
-                type="button"
-                onClick={() => setShowConfigModal(false)}
-                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '4px' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSavePaymentConfig} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <p style={{ fontSize: '0.825rem', color: '#94a3b8', margin: 0 }}>
-                Registra tus métodos de pago para poder recibir y transferir aportes en la mutual.
-              </p>
-
-              <div style={{ background: 'rgba(15, 23, 42, 0.6)', padding: '0.85rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                <strong style={{ fontSize: '0.9rem', color: '#38bdf8', display: 'block', marginBottom: '0.5rem' }}>
-                  📲 Pago Móvil (Venezuela)
-                </strong>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <select
-                    value={pagoMovilBanco}
-                    onChange={(e) => setPagoMovilBanco(e.target.value)}
-                    style={{
-                      width: '100%',
-                      backgroundColor: '#0f172a',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      borderRadius: '8px',
-                      padding: '0.5rem 0.75rem',
-                      color: '#f8fafc',
-                      fontSize: '0.85rem',
-                    }}
-                  >
-                    <option value="">Selecciona tu banco...</option>
-                    {VENEZUELAN_BANKS.map((b) => (
-                      <option key={b.code} value={b.code}>
-                        {b.name} ({b.code})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    placeholder="Cédula / Documento (ej. 12345678)"
-                    value={pagoMovilCedula}
-                    onChange={(e) => setPagoMovilCedula(e.target.value)}
-                    style={{
-                      width: '100%',
-                      backgroundColor: '#0f172a',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      borderRadius: '8px',
-                      padding: '0.5rem 0.75rem',
-                      color: '#f8fafc',
-                      fontSize: '0.85rem',
-                    }}
-                  />
-                  <input
-                    type="text"
-                    placeholder="Teléfono (ej. 04121234567)"
-                    value={pagoMovilTelefono}
-                    onChange={(e) => setPagoMovilTelefono(e.target.value)}
-                    style={{
-                      width: '100%',
-                      backgroundColor: '#0f172a',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      borderRadius: '8px',
-                      padding: '0.5rem 0.75rem',
-                      color: '#f8fafc',
-                      fontSize: '0.85rem',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ background: 'rgba(15, 23, 42, 0.6)', padding: '0.85rem', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                <strong style={{ fontSize: '0.9rem', color: '#a78bfa', display: 'block', marginBottom: '0.5rem' }}>
-                  💵 Zelle / Correo
-                </strong>
-                <input
-                  type="email"
-                  placeholder="Correo Zelle (ej. correo@ejemplo.com)"
-                  value={zelleEmail}
-                  onChange={(e) => setZelleEmail(e.target.value)}
-                  style={{
-                    width: '100%',
-                    backgroundColor: '#0f172a',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    borderRadius: '8px',
-                    padding: '0.5rem 0.75rem',
-                    color: '#f8fafc',
-                    fontSize: '0.85rem',
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowConfigModal(false)}
-                  style={{
-                    flex: 1,
-                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    borderRadius: '8px',
-                    padding: '0.65rem',
-                    color: '#f8fafc',
-                    fontWeight: '600',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingPayment}
-                  style={{
-                    flex: 1,
-                    backgroundColor: '#2563eb',
-                    border: 'none',
-                    borderRadius: '8px',
-                    padding: '0.65rem',
-                    color: '#ffffff',
-                    fontWeight: '600',
-                    cursor: 'pointer',
-                    boxShadow: '0 4px 12px rgba(37, 99, 235, 0.4)',
-                  }}
-                >
-                  {savingPayment ? 'Guardando...' : 'Guardar Datos'}
-                </button>
-              </div>
-            </form>
-          </div>
         </div>,
         document.body
       )}
+
+      {/* Modal Configurar Datos de Pago */}
+      <PaymentConfigModal
+        visible={showConfigModal}
+        onClose={() => setShowConfigModal(false)}
+        onSuccess={(newCfg) => {
+          setPaymentConfig(newCfg);
+          const avail = getAvailablePaymentMethods(newCfg);
+          setAcceptedMethods(avail);
+        }}
+        initialConfig={paymentConfig}
+      />
 
       {/* Modal Notificar Pago (Homologado con Android) */}
       {showNotifyModal && selectedContrib && selectedLoan && createPortal(
@@ -1468,25 +1760,35 @@ export default function LoansDashboard() {
                 ¿Cómo transfieres?
               </label>
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                {['Pago Móvil', 'Zelle', 'Efectivo USD', 'Transferencia'].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setNotifyMethod(m)}
-                    style={{
-                      backgroundColor: notifyMethod === m ? '#2563eb' : 'rgba(15, 23, 42, 0.6)',
-                      border: notifyMethod === m ? '1px solid #3b82f6' : '1px solid rgba(255, 255, 255, 0.1)',
-                      color: notifyMethod === m ? '#ffffff' : '#94a3b8',
-                      borderRadius: '8px',
-                      padding: '6px 12px',
-                      fontSize: '0.8rem',
-                      fontWeight: '600',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {m}
-                  </button>
-                ))}
+                {['Pago Móvil', 'Transferencia Bancaria', 'Efectivo USD', 'Efectivo Bolívares', 'Binance'].map((m) => {
+                  const isDisabled = m !== 'Pago Móvil' && m !== 'Transferencia Bancaria' && m !== 'Efectivo USD';
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        if (isDisabled) {
+                          alert('Esta opción de pago aún está en desarrollo.');
+                          return;
+                        }
+                        setNotifyMethod(m);
+                      }}
+                      style={{
+                        backgroundColor: notifyMethod === m ? '#2563eb' : 'rgba(15, 23, 42, 0.6)',
+                        border: notifyMethod === m ? '1px solid #3b82f6' : '1px solid rgba(255, 255, 255, 0.1)',
+                        color: notifyMethod === m ? '#ffffff' : '#94a3b8',
+                        borderRadius: '8px',
+                        padding: '6px 12px',
+                        fontSize: '0.8rem',
+                        fontWeight: '600',
+                        cursor: isDisabled ? 'not-allowed' : 'pointer',
+                        opacity: isDisabled ? 0.5 : 1,
+                      }}
+                    >
+                      {m}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1508,8 +1810,18 @@ export default function LoansDashboard() {
                     );
                   }
                   const safeBanco = getBankLabel(pm.banco);
-                  const docPrefix = pm.tipo_doc || (pm.cedula?.startsWith('V-') || pm.cedula?.startsWith('J-') ? '' : 'V-');
-                  const safeDoc = `${docPrefix}${pm.cedula}`;
+                  const getPmPrefix = (tipo) => {
+                    if (!tipo) return 'V';
+                    if (tipo === 'Persona' || tipo === 'V') return 'V';
+                    if (tipo === 'Extranjero' || tipo === 'E') return 'E';
+                    if (tipo === 'Comercio' || tipo === 'J') return 'J';
+                    if (tipo === 'Gubernamental' || tipo === 'G') return 'G';
+                    if (tipo === 'Comuna' || tipo === 'C') return 'C';
+                    return tipo.replace('-', '') || 'V';
+                  };
+                  const docPrefix = pm.tipo_doc ? getPmPrefix(pm.tipo_doc) : (pm.cedula?.startsWith('V-') || pm.cedula?.startsWith('J-') ? '' : 'V');
+                  const cleanCedula = pm.cedula?.replace(/^[VJEGC]-?/i, '') || '';
+                  const safeDoc = `${docPrefix}-${cleanCedula}`;
                   const safeTel = pm.telefono || '';
                   const montoBsStr = bcvRate ? (selectedContrib.amount_usd * parseFloat(bcvRate)).toFixed(2) : '';
 
@@ -1585,6 +1897,26 @@ export default function LoansDashboard() {
                   );
                 }
 
+                if (notifyMethod === 'Transferencia Bancaria') {
+                  const tb = reqConfig['Transferencia Bancaria'];
+                  if (!tb || !tb.numero_cuenta) {
+                    return (
+                      <div style={{ background: 'rgba(234, 179, 8, 0.1)', border: '1px solid rgba(234, 179, 8, 0.3)', borderRadius: '8px', padding: '0.75rem', fontSize: '0.8rem', color: '#fde047' }}>
+                        ⚠️ El solicitante no configuró datos de Transferencia Bancaria. Por favor coordina directamente con {selectedLoan.requester_name}.
+                      </div>
+                    );
+                  }
+                  const montoBsStr = bcvRate && selectedContrib?.amount_usd ? (selectedContrib.amount_usd * parseFloat(bcvRate)).toFixed(2) : null;
+                  return (
+                    <BankTransferCard
+                      data={tb}
+                      montoBs={montoBsStr}
+                      recipientName={selectedLoan.requester_name}
+                      tasaLabel={bcvRate ? `Tasa BCV: ${bcvRate}` : null}
+                    />
+                  );
+                }
+
                 if (notifyMethod === 'Zelle') {
                   const zelle = reqConfig['Zelle'];
                   const email = typeof zelle === 'object' ? zelle?.email : zelle;
@@ -1613,6 +1945,28 @@ export default function LoansDashboard() {
                   );
                 }
 
+                if (notifyMethod === 'Efectivo USD') {
+                  const usd = reqConfig['Efectivo USD'];
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                      <CashDeliveryCard
+                        data={usd}
+                        montoUsd={selectedContrib?.amount_usd}
+                        recipientName={selectedLoan.requester_name}
+                      />
+                      <CashPayrollInput
+                        targetAmount={selectedContrib?.amount_usd || 0}
+                        payroll={cashPayroll}
+                        onPayrollChange={setCashPayroll}
+                        serials={cashSerials}
+                        onSerialsChange={setCashSerials}
+                        deliveryNote={cashDeliveryNote}
+                        onDeliveryNoteChange={setCashDeliveryNote}
+                      />
+                    </div>
+                  );
+                }
+
                 return (
                   <div style={{ background: 'rgba(15, 23, 42, 0.8)', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '10px', padding: '0.85rem', fontSize: '0.85rem', color: '#94a3b8' }}>
                     ℹ️ Realiza el pago o entrega acordada y escribe el número de referencia a continuación.
@@ -1625,12 +1979,12 @@ export default function LoansDashboard() {
             <form onSubmit={handleSubmitNotify} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div>
                 <label style={{ fontSize: '0.85rem', fontWeight: '600', color: '#cbd5e1', display: 'block', marginBottom: '0.4rem' }}>
-                  Número de Referencia
+                  Número de Referencia {notifyMethod === 'Efectivo USD' ? '(Opcional)' : '*'}
                 </label>
                 <input
                   type="text"
-                  required
-                  placeholder="Ej. 12345678 (últimos dígitos del comprobante)"
+                  required={notifyMethod !== 'Efectivo USD'}
+                  placeholder={notifyMethod === 'Efectivo USD' ? "Ej. Entrega en mano / acordado" : "Ej. 12345678 (últimos dígitos del comprobante)"}
                   value={referenceText}
                   onChange={(e) => setReferenceText(e.target.value)}
                   style={{
@@ -1779,6 +2133,23 @@ export default function LoansDashboard() {
               </div>
             </div>
 
+            {(() => {
+              const isCashOriginal = isContribInCashUsd(selectedRepayContrib, selectedLoan);
+              if (isCashOriginal) {
+                return (
+                  <div style={{ marginBottom: '1rem', padding: '0.75rem 1rem', backgroundColor: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10b981', borderRadius: '10px' }}>
+                    <div style={{ color: '#34d399', fontSize: '0.9rem', fontWeight: '700' }}>
+                      💵 Devolución en Efectivo USD
+                    </div>
+                    <div style={{ color: '#cbd5e1', fontSize: '0.8rem', marginTop: '2px' }}>
+                      El aporte original fue en dólares en efectivo. La devolución debe entregarse en dólares en efectivo.
+                    </div>
+                  </div>
+                );
+              }
+              return null;
+            })()}
+
             <form onSubmit={handleSubmitRepay} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {/* Monto a devolver (USD) */}
               <div>
@@ -1811,6 +2182,7 @@ export default function LoansDashboard() {
                 </label>
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   {(() => {
+                    const isCashOriginal = isContribInCashUsd(selectedRepayContrib, selectedLoan);
                     let availableMethods = [];
                     if (selectedRepayContrib.funder_payment_methods_json) {
                       try {
@@ -1818,8 +2190,13 @@ export default function LoansDashboard() {
                         availableMethods = Object.keys(parsed);
                       } catch (_) {}
                     }
-                    if (availableMethods.length === 0) {
-                      availableMethods = ['Pago Móvil', 'Zelle', 'Efectivo USD', 'Transferencia'];
+                    if (isCashOriginal) {
+                      availableMethods = ['Efectivo USD'];
+                    } else {
+                      availableMethods = availableMethods.filter(m => m === 'Pago Móvil' || m === 'Transferencia Bancaria');
+                      if (availableMethods.length === 0) {
+                        availableMethods = ['Pago Móvil', 'Transferencia Bancaria'];
+                      }
                     }
                     return availableMethods.map((m) => {
                       const isSelected = repayMethod === m;
@@ -1857,7 +2234,7 @@ export default function LoansDashboard() {
                       funderConfig = JSON.parse(selectedRepayContrib.funder_payment_methods_json || '{}');
                     } catch (_) {}
 
-                    const config = funderConfig[repayMethod];
+                    const config = funderConfig[repayMethod] || (repayMethod === 'Efectivo USD' ? { lugar: 'Entrega acordada en persona' } : null);
 
                     if (!config) {
                       return (
@@ -1870,13 +2247,15 @@ export default function LoansDashboard() {
                     if (repayMethod === 'Pago Móvil' && typeof config === 'object') {
                       const getPrefix = (tipo) => {
                         if (!tipo) return 'V';
-                        if (tipo === 'Persona') return 'V';
-                        if (tipo === 'Comercio') return 'J';
-                        if (tipo === 'Comuna') return 'G';
+                        if (tipo === 'Persona' || tipo === 'V') return 'V';
+                        if (tipo === 'Extranjero' || tipo === 'E') return 'E';
+                        if (tipo === 'Comercio' || tipo === 'J') return 'J';
+                        if (tipo === 'Gubernamental' || tipo === 'G') return 'G';
+                        if (tipo === 'Comuna' || tipo === 'C') return 'C';
                         return tipo.replace('-', '') || 'V';
                       };
                       const docPrefix = config.tipo_doc ? getPrefix(config.tipo_doc) : (config.cedula?.startsWith('V-') || config.cedula?.startsWith('J-') ? '' : 'V');
-                      const cleanCedula = config.cedula?.replace(/^[VJEG]-?/i, '') || '';
+                      const cleanCedula = config.cedula?.replace(/^[VJEGC]-?/i, '') || '';
                       const safeDoc = `${docPrefix}-${cleanCedula}`;
                       const safeBanco = getBankLabel(config.banco);
                       const safeTelefono = config.telefono || '';
@@ -1975,6 +2354,21 @@ export default function LoansDashboard() {
                       );
                     }
 
+                    if (repayMethod === 'Transferencia Bancaria' && typeof config === 'object') {
+                      const parsedMonto = parseFloat(repayAmount);
+                      const montoBsStr = bcvRate && !isNaN(parsedMonto) && parsedMonto > 0 
+                        ? (parsedMonto * parseFloat(bcvRate)).toFixed(2) 
+                        : null;
+                      return (
+                        <BankTransferCard
+                          data={config}
+                          montoBs={montoBsStr}
+                          recipientName={selectedRepayContrib.funder_name}
+                          tasaLabel={bcvRate ? `Tasa BCV: ${bcvRate}` : null}
+                        />
+                      );
+                    }
+
                     if (repayMethod === 'Zelle') {
                       const email = typeof config === 'object' ? config?.email : config;
                       if (!email) {
@@ -2001,6 +2395,27 @@ export default function LoansDashboard() {
                               {copiedField === 'zelle' ? '✓' : '📋'}
                             </span>
                           </div>
+                        </div>
+                      );
+                    }
+
+                    if (repayMethod === 'Efectivo USD') {
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                          <CashDeliveryCard
+                            data={config}
+                            montoUsd={repayAmount}
+                            recipientName={selectedRepayContrib.funder_name}
+                          />
+                          <CashPayrollInput
+                            targetAmount={parseFloat(repayAmount) || 0}
+                            payroll={repayCashPayroll}
+                            onPayrollChange={setRepayCashPayroll}
+                            serials={repayCashSerials}
+                            onSerialsChange={setRepayCashSerials}
+                            deliveryNote={repayCashDeliveryNote}
+                            onDeliveryNoteChange={setRepayCashDeliveryNote}
+                          />
                         </div>
                       );
                     }
@@ -2045,20 +2460,21 @@ export default function LoansDashboard() {
                   type="file"
                   id="repay-receipt-file-input"
                   accept="image/*"
-                  style={{ display: 'none' }}
+                  style={{ position: 'absolute', width: '1px', height: '1px', opacity: 0, pointerEvents: 'none' }}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) {
                       setRepayReceiptFile(file);
                       setRepayReceiptPreview(URL.createObjectURL(file));
                     }
+                    e.target.value = '';
                   }}
                 />
-                <button
-                  type="button"
-                  onClick={() => document.getElementById('repay-receipt-file-input')?.click()}
+                <label
+                  htmlFor="repay-receipt-file-input"
                   style={{
                     width: '100%',
+                    boxSizing: 'border-box',
                     backgroundColor: 'rgba(59, 130, 246, 0.1)',
                     border: '1px dashed rgba(59, 130, 246, 0.4)',
                     borderRadius: '8px',
@@ -2074,7 +2490,7 @@ export default function LoansDashboard() {
                   }}
                 >
                   📎 {repayReceiptFile ? 'Cambiar Comprobante' : 'Adjuntar Comprobante'}
-                </button>
+                </label>
                 {repayReceiptPreview && (
                   <div style={{ marginTop: '0.65rem', textAlign: 'center' }}>
                     <img

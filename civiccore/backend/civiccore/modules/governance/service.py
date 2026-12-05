@@ -3,6 +3,7 @@ Governance Module Service Logic
 """
 from sqlalchemy.orm import Session
 from typing import List, Optional
+from datetime import datetime, timezone, timedelta
 from .models import Proposal, Vote, ProposalStatus, Comment, ProposalVersion, utcnow
 from .schemas import ProposalCreate, VoteCreate, CommentCreate, ProposalUpdate
 from .mechanisms import get_mechanism
@@ -18,15 +19,51 @@ class GovernanceService:
         sistema_gobernanza = ConfigService.get_value(db, "SISTEMA_GOBERNANZA", "DOS_FASES")
         initial_status = ProposalStatus.DEBATE if sistema_gobernanza == "DOS_FASES" else ProposalStatus.VOTING
         
-        from .models import VotingMechanism
+        from .models import VotingMechanism, ProposalType
         
         # Constitutional Lock: Configuration proposals must be SIMPLE
         assigned_mechanism = proposal_in.voting_mechanism
         if proposal_in.category == "configuracion":
             assigned_mechanism = VotingMechanism.SIMPLE
             
+        now = utcnow()
+        voting_starts_at = None
+        voting_ends_at = None
+        
+        from ...core.config import is_qa_environment
+        is_qa = is_qa_environment()
+
+        if proposal_in.proposal_type == ProposalType.MEMBER_ADMISSION:
+            initial_status = ProposalStatus.DEBATE
+            if is_qa:
+                dias_debate = int(ConfigService.get_value(db, "QA_DIAS_DEBATE", "1"))
+                dias_votacion = int(ConfigService.get_value(db, "QA_DIAS_VOTACION", "1"))
+            else:
+                dias_debate = int(ConfigService.get_value(db, "ADMISION_DIAS_DEBATE", "4"))
+                dias_votacion = int(ConfigService.get_value(db, "ADMISION_DIAS_VOTACION", "3"))
+            voting_starts_at = now + timedelta(days=dias_debate)
+            voting_ends_at = voting_starts_at + timedelta(days=dias_votacion)
+        elif proposal_in.proposal_type == ProposalType.EXPULSION:
+            initial_status = ProposalStatus.DEBATE
+            if is_qa:
+                dias_debate = int(ConfigService.get_value(db, "QA_DIAS_DEBATE", "1"))
+                dias_votacion = int(ConfigService.get_value(db, "QA_DIAS_VOTACION", "1"))
+            else:
+                dias_debate = int(ConfigService.get_value(db, "EXPULSION_DIAS_DEBATE", "10"))
+                dias_votacion = int(ConfigService.get_value(db, "EXPULSION_DIAS_VOTACION", "4"))
+            voting_starts_at = now + timedelta(days=dias_debate)
+            voting_ends_at = voting_starts_at + timedelta(days=dias_votacion)
+        else:
+            if is_qa:
+                duracion = int(ConfigService.get_value(db, "QA_DIAS_VOTACION", "1"))
+            else:
+                duracion = int(ConfigService.get_value(db, "DURACION_VOTACION", "7"))
+            voting_starts_at = now
+            voting_ends_at = now + timedelta(days=duracion)
+
         proposal = Proposal(
             author_id=author_id,
+            organization_id=proposal_in.organization_id,
             title=proposal_in.title,
             content=proposal_in.content,
             category=proposal_in.category,
@@ -35,7 +72,9 @@ class GovernanceService:
             is_anonymous=proposal_in.is_anonymous,
             voting_mechanism=assigned_mechanism,
             extra_fields=proposal_in.extra_fields,
-            status=initial_status
+            status=initial_status,
+            voting_starts_at=voting_starts_at,
+            voting_ends_at=voting_ends_at,
         )
         
         db.add(proposal)
@@ -44,8 +83,32 @@ class GovernanceService:
         return proposal
         
     @staticmethod
-    def _enrich_proposal(db: Session, p: Proposal) -> Proposal:
+    def _enrich_proposal(db: Session, p: Proposal, auto_close: bool = True) -> Proposal:
         if p:
+            from ...core.config import is_qa_environment
+            now_dt = utcnow()
+
+            # En QA: si una propuesta en debate fue creada hace más de 1 día (por plazos previos largos),
+            # ajustar sus fechas para que active la votación de 1 día inmediatamente
+            if is_qa_environment() and p.status == ProposalStatus.DEBATE and p.created_at:
+                c_at = p.created_at.replace(tzinfo=timezone.utc) if p.created_at.tzinfo is None else p.created_at
+                if (now_dt - c_at).total_seconds() >= 86400:
+                    p.status = ProposalStatus.VOTING
+                    p.voting_starts_at = c_at + timedelta(days=1)
+                    p.voting_ends_at = p.voting_starts_at + timedelta(days=1)
+                    db.commit()
+
+            # Automatic transition from DEBATE to VOTING if debate period passed
+            if p.status == ProposalStatus.DEBATE and p.voting_starts_at:
+                v_start = p.voting_starts_at.replace(tzinfo=timezone.utc) if p.voting_starts_at.tzinfo is None else p.voting_starts_at
+                if now_dt >= v_start:
+                    p.status = ProposalStatus.VOTING
+                    db.commit()
+
+            # Automatic closing evaluation for proposals in VOTING (Opción 3 y vencimiento de plazo)
+            if auto_close and p.status == ProposalStatus.VOTING:
+                GovernanceService.check_and_auto_close_proposal(db, p)
+
             votes = db.query(Vote).filter(Vote.proposal_id == p.id).all()
             
             p.votes_yes = 0.0
@@ -81,15 +144,28 @@ class GovernanceService:
             p.votes_delegated = 0.0
             
             # Dynamic quorum calculation
-            total_members = db.query(Member).count()
+            if p.organization_id:
+                from ..membership.models import OrganizationMembership, MemberStatus
+                total_members = db.query(OrganizationMembership).filter(
+                    OrganizationMembership.organization_id == p.organization_id,
+                    OrganizationMembership.status == MemberStatus.ACTIVE
+                ).count()
+            else:
+                total_members = db.query(Member).count()
             total_members = total_members if total_members > 0 else 1
-            quorum_percentage = float(ConfigService.get_value(db, "QUORUM_ASAMBLEA", "20"))
-            
-            # If the proposal is a constitutional change, enforce 50% minimum quorum
-            if p.category == "configuracion":
-                quorum_percentage = max(quorum_percentage, 50.0)
+
+            from .models import ProposalType
+            if p.proposal_type == ProposalType.EXPULSION:
+                eligible = max(1, total_members - 1) if (p.target_member_id and total_members > 1) else total_members
+                expulsion_quorum_pct = float(ConfigService.get_value(db, "EXPULSION_QUORUM_MINIMO", "75"))
+                p.quorum_needed = int(math.ceil(eligible * (expulsion_quorum_pct / 100.0)))
+            else:
+                quorum_percentage = float(ConfigService.get_value(db, "QUORUM_ASAMBLEA", "20"))
+                # If the proposal is a constitutional change, enforce 50% minimum quorum
+                if p.category == "configuracion":
+                    quorum_percentage = max(quorum_percentage, 50.0)
+                p.quorum_needed = int(math.ceil(total_members * (quorum_percentage / 100.0)))
                 
-            p.quorum_needed = int(math.ceil(total_members * (quorum_percentage / 100.0)))
             if p.quorum_needed < 1:
                 p.quorum_needed = 1
                 
@@ -190,6 +266,24 @@ class GovernanceService:
 
     @staticmethod
     def cast_vote(db: Session, proposal: Proposal, member_id: int, vote_in: VoteCreate, available_credits: float = 0.0) -> Vote:
+        # Check phase transition if debate period passed
+        if proposal.status == ProposalStatus.DEBATE and proposal.voting_starts_at:
+            v_start = proposal.voting_starts_at.replace(tzinfo=timezone.utc) if proposal.voting_starts_at.tzinfo is None else proposal.voting_starts_at
+            if utcnow() >= v_start:
+                proposal.status = ProposalStatus.VOTING
+                db.commit()
+
+        if proposal.status == ProposalStatus.DEBATE:
+            raise ValueError("La propuesta se encuentra en período de debate. La votación aún no ha comenzado.")
+
+        if proposal.status in (ProposalStatus.APPROVED, ProposalStatus.REJECTED):
+            raise ValueError("La propuesta ya ha sido resuelta.")
+
+        if proposal.status == ProposalStatus.VOTING and proposal.voting_ends_at:
+            v_end = proposal.voting_ends_at.replace(tzinfo=timezone.utc) if proposal.voting_ends_at.tzinfo is None else proposal.voting_ends_at
+            if utcnow() > v_end:
+                raise ValueError("El período de votación ha concluido.")
+
         mechanism = get_mechanism(proposal.voting_mechanism)
         
         if not mechanism.validate_vote(vote_in.vote_value, available_credits=available_credits):
@@ -242,8 +336,74 @@ class GovernanceService:
             
         db.commit()
         db.refresh(vote)
+
+        # Evaluar cierre anticipado tras registrar el voto (Opción 3)
+        GovernanceService.check_and_auto_close_proposal(db, proposal)
+
         return vote
-        
+
+    @staticmethod
+    def check_and_auto_close_proposal(db: Session, proposal: Proposal) -> bool:
+        """
+        Evalúa y ejecuta el cierre automático de una propuesta en fase de VOTACIÓN:
+        1. Vencimiento del plazo reglamentario (now >= voting_ends_at).
+        2. Cierre anticipado por Unanimidad del Censo (Opción 3):
+           El 100% de los miembros activos de la mutual han votado SÍ.
+           No queda ningún miembro pendiente de emitir su voto y existe consenso
+           afirmativo pleno (certeza matemática absoluta).
+        3. Cierre anticipado por conclusión total del censo:
+           Todos los miembros activos de la mutual han emitido su voto, por lo que
+           no quedan votos pendientes para alterar el resultado.
+        """
+        if proposal.status != ProposalStatus.VOTING:
+            return False
+
+        if getattr(proposal, '_auto_closing', False):
+            return False
+        proposal._auto_closing = True
+        try:
+            now_dt = utcnow()
+
+            deadline_passed = False
+            if proposal.voting_ends_at:
+                v_end = proposal.voting_ends_at.replace(tzinfo=timezone.utc) if proposal.voting_ends_at.tzinfo is None else proposal.voting_ends_at
+                deadline_passed = (now_dt >= v_end)
+
+            # Censo total de miembros activos
+            if proposal.organization_id:
+                from ..membership.models import OrganizationMembership, MemberStatus
+                total_active_members = db.query(OrganizationMembership).filter(
+                    OrganizationMembership.organization_id == proposal.organization_id,
+                    OrganizationMembership.status == MemberStatus.ACTIVE
+                ).count()
+            else:
+                total_active_members = db.query(Member).count()
+            total_active_members = max(total_active_members, 1)
+
+            votes = db.query(Vote).filter(Vote.proposal_id == proposal.id).all()
+            yes_count = sum(1 for v in votes if v.vote_value == 1.0)
+            total_casted = len(votes)
+
+            from .models import ProposalType
+            if proposal.proposal_type == ProposalType.EXPULSION:
+                target_id = proposal.target_member_id
+                eligible_active = max(1, total_active_members - 1) if (target_id and total_active_members > 1) else total_active_members
+                unanimidad_censo = (eligible_active > 0 and yes_count >= eligible_active)
+                censo_completo = (eligible_active > 0 and total_casted >= eligible_active)
+            else:
+                # Regla Opción 3: Unanimidad afirmativa del 100% del censo activo
+                unanimidad_censo = (total_active_members > 0 and yes_count >= total_active_members)
+                # 100% del censo ha votado (conclusión natural sin votos pendientes)
+                censo_completo = (total_active_members > 0 and total_casted >= total_active_members)
+
+            if deadline_passed or unanimidad_censo or censo_completo:
+                GovernanceService.calculate_proposal_results(db, proposal)
+                return True
+
+            return False
+        finally:
+            proposal._auto_closing = False
+
     @staticmethod
     def calculate_proposal_results(db: Session, proposal: Proposal) -> dict:
         votes = db.query(Vote).filter(Vote.proposal_id == proposal.id).all()
@@ -338,13 +498,20 @@ class GovernanceService:
         
         # We need to know the required quorum to see if the proposal is valid
         # We can leverage _enrich_proposal to calculate it dynamically
-        enriched_p = GovernanceService._enrich_proposal(db, proposal)
+        enriched_p = GovernanceService._enrich_proposal(db, proposal, auto_close=False)
         quorum_reached = len(votes) >= enriched_p.quorum_needed
         
         # Meta-Governance rule checking
         sistema_gobernanza = ConfigService.get_value(db, "SISTEMA_GOBERNANZA", "DOS_FASES")
         
-        total_members = db.query(Member).count()
+        if proposal.organization_id:
+            from ..membership.models import OrganizationMembership, MemberStatus
+            total_members = db.query(OrganizationMembership).filter(
+                OrganizationMembership.organization_id == proposal.organization_id,
+                OrganizationMembership.status == MemberStatus.ACTIVE
+            ).count()
+        else:
+            total_members = db.query(Member).count()
         total_members = total_members if total_members > 0 else 1
         
         passed = False
@@ -354,6 +521,8 @@ class GovernanceService:
         threshold = 0.50 # Default 50%
         if proposal.proposal_type == ProposalType.EXPULSION:
             threshold = float(ConfigService.get_value(db, "EXPULSION_UMBRAL_APROBACION", "0.75"))
+        elif proposal.proposal_type == ProposalType.MEMBER_ADMISSION:
+            threshold = float(ConfigService.get_value(db, "ADMISION_UMBRAL", "0.75"))
         elif proposal.proposal_type == ProposalType.DIVISION:
             threshold = float(ConfigService.get_value(db, "DIVISION_UMBRAL_APROBACION", "0.75"))
         elif proposal.proposal_type == ProposalType.FUSION:
@@ -364,12 +533,55 @@ class GovernanceService:
         if not quorum_reached:
             # Automatic failure if quorum not met
             passed = False
+        elif proposal.proposal_type == ProposalType.MEMBER_ADMISSION:
+            veto_habilitado = str(ConfigService.get_value(db, "ADMISION_VETO_HABILITADO", "true")).lower() == "true"
+            veto_activated = veto_habilitado and no_votes > 0
+            # Consenso con Veto (Opción A): ≥75% SÍ del total de miembros y cero NO
+            has_supermajority = yes_votes >= (total_members * threshold)
+            
+            if veto_activated or not has_supermajority:
+                passed = False
+            else:
+                passed = True
+                
+            if veto_activated:
+                vetantes = [v.member_id for v in votes if v.vote_value == -1.0]
+                extra = dict(proposal.extra_fields or {})
+                extra["vetantes_ids"] = vetantes
+                extra["veto_activated"] = True
+                proposal.extra_fields = extra
+        elif proposal.proposal_type == ProposalType.EXPULSION:
+            # Blindaje contra ausencias: Quórum ≥75% y Aprobación ≥75% del Censo Total Habilitado (excluyendo al acusado)
+            target_id = proposal.target_member_id
+            eligible_members = max(1, total_members - 1) if (target_id and total_members > 1) else total_members
+            expulsion_quorum_pct = float(ConfigService.get_value(db, "EXPULSION_QUORUM_MINIMO", "75"))
+            expulsion_quorum_needed = int(math.ceil(eligible_members * (expulsion_quorum_pct / 100.0)))
+            expulsion_votes_needed = int(math.ceil(eligible_members * threshold))
+            
+            quorum_ok = len(votes) >= expulsion_quorum_needed
+            has_supermajority = yes_votes >= expulsion_votes_needed
+            
+            extra = dict(proposal.extra_fields or {})
+            extra["eligible_members"] = eligible_members
+            extra["quorum_needed"] = expulsion_quorum_needed
+            extra["votes_yes_needed"] = expulsion_votes_needed
+            extra["quorum_reached"] = quorum_ok
+            
+            if not quorum_ok:
+                passed = False
+                extra["rejection_reason"] = f"Falta de quórum reglamentario: votaron {len(votes)} de {expulsion_quorum_needed} miembros habilitados requeridos (mín. {int(expulsion_quorum_pct)}%)."
+            elif not has_supermajority:
+                passed = False
+                extra["rejection_reason"] = f"No se alcanzó la supermayoría: se obtuvieron {int(yes_votes)} de {expulsion_votes_needed} votos SÍ requeridos (mín. {int(threshold*100)}% del censo habilitado)."
+            else:
+                passed = True
+            proposal.extra_fields = extra
         elif sistema_gobernanza == "DOS_FASES" and proposal.proposal_type == ProposalType.STANDARD:
             # DOS_FASES standard rule: requires > 50% of ALL members (not just voters) for standard proposals
             if yes_votes > (total_members / 2):
                 passed = True
         else:
-            # For special proposals (EXPULSION, DIVISION, FUSION) or UNA_FASE, threshold is based on casted votes
+            # For special proposals (DIVISION, FUSION) or UNA_FASE, threshold is based on casted votes
             # But the quorum must be met, which we already verified.
             total_yes_no = yes_votes + no_votes
             if total_yes_no > 0:
@@ -386,10 +598,14 @@ class GovernanceService:
                     ConfigService.set_value(db, var_key, str(var_val))
             
             # Post-approval hooks for special proposals
-            from ..membership import expulsion_service, organization_service
+            from ..membership import expulsion_service, organization_service, admission_service
             if proposal.proposal_type == ProposalType.EXPULSION:
                 if proposal.target_member_id:
                     expulsion_service.initiate_expulsion(db, proposal.id, proposal.target_member_id)
+            elif proposal.proposal_type == ProposalType.MEMBER_ADMISSION:
+                admission_service.generate_invite_for_approved_proposal(db, proposal, proposal.author_id)
+                if proposal.target_member_id:
+                    admission_service.activate_proposed_member(db, proposal.id, proposal.target_member_id, proposal.organization_id)
             elif proposal.proposal_type == ProposalType.DIVISION:
                 organization_service.initiate_division(db, proposal.id, proposal.extra_fields)
             elif proposal.proposal_type == ProposalType.FUSION:
@@ -406,6 +622,19 @@ class GovernanceService:
                 RepresentativeService.activate_committee(db, proposal.id)
         else:
             proposal.status = ProposalStatus.REJECTED
+            if proposal.proposal_type == ProposalType.MEMBER_ADMISSION:
+                from ..membership.models import OrganizationInvite, InviteStatus, OrganizationMembership, MemberStatus
+                inv = db.query(OrganizationInvite).filter(OrganizationInvite.proposal_id == proposal.id).first()
+                if inv:
+                    inv.status = InviteStatus.REVOKED
+                if proposal.target_member_id:
+                    pending_m = db.query(OrganizationMembership).filter(
+                        OrganizationMembership.user_id == proposal.target_member_id,
+                        OrganizationMembership.organization_id == proposal.organization_id,
+                        OrganizationMembership.status == MemberStatus.PENDING
+                    ).first()
+                    if pending_m:
+                        db.delete(pending_m)
             
         db.commit()
         

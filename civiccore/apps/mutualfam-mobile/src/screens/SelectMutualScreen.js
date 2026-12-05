@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiClient, { authApi } from '../api/client';
 import { extractInviteCode, getInviteFromClipboard } from '../utils/invite';
 import { OrgContext } from '../context/OrgContext';
-import { isNetworkError } from '../utils/errors';
+import { isNetworkError, handleLimitError } from '../utils/errors';
 import { getMobileEnvironmentConfig } from '../utils/env';
 import theme from '../utils/theme';
 import { OfflineEmptyState } from '../components/OfflineNotice';
@@ -12,6 +12,7 @@ import { OfflineEmptyState } from '../components/OfflineNotice';
 export default function SelectMutualScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [organizations, setOrganizations] = useState([]);
+  const [expelledOrganizations, setExpelledOrganizations] = useState([]);
   const [connectionError, setConnectionError] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [detectedInvite, setDetectedInvite] = useState(null); // { token, organization_name }
@@ -27,7 +28,9 @@ export default function SelectMutualScreen({ navigation }) {
     setConnectionError(false);
     try {
       const data = await authApi.me();
-      const orgs = data.organizations || [];
+      const orgs = (data.organizations || []).filter(o => !o.status || o.status.toLowerCase() === 'active');
+      const expelled = data.expelled_organizations || [];
+      setExpelledOrganizations(expelled);
       setOrganizations(orgs);
       await AsyncStorage.setItem('cached_organizations', JSON.stringify(orgs));
       if (orgs.length === 0) detectInvite();
@@ -76,9 +79,21 @@ export default function SelectMutualScreen({ navigation }) {
 
   const handleLogout = async () => {
     if (clearOrg) await clearOrg();
-    await AsyncStorage.removeItem('jwt_token');
-    await AsyncStorage.removeItem('active_org_id');
+    await AsyncStorage.multiRemove(['jwt_token', 'refresh_token', 'active_org_id', 'org_id', 'cached_user_payment_methods']);
     navigation.replace('Login');
+  };
+
+  const handleOpenCreateMutual = async () => {
+    try {
+      const { data } = await apiClient.get('/membership/organizations/can-create');
+      if (data && data.can_create === false) {
+        handleLimitError({ response: { status: 403, data: { detail: data } } }, 'Límite de Creación');
+        return;
+      }
+    } catch (_) {
+      // Si falla la consulta preventiva, la pantalla CreateMutual reintenta / valida al enviar
+    }
+    navigation.navigate('CreateMutual');
   };
 
   if (loading) {
@@ -102,6 +117,23 @@ export default function SelectMutualScreen({ navigation }) {
           </View>
         ) : null}
       </View>
+
+      {/* Aviso de Membresías Revocadas por la Asamblea */}
+      {expelledOrganizations.length > 0 && (
+        <View style={styles.revokedCard}>
+          {expelledOrganizations.map((exp) => (
+            <View key={exp.id} style={styles.revokedItem}>
+              <Text style={styles.revokedIcon}>⚠️</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.revokedTitle}>Membresía Revocada: {exp.name}</Text>
+                <Text style={styles.revokedText}>
+                  La asamblea familiar ha aprobado la revocación de tu membresía en esta mutual. Tu acceso a sus datos y operaciones ha sido inhabilitado de forma definitiva.
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
 
       {organizations.length > 0 ? (
         <FlatList
@@ -160,7 +192,7 @@ export default function SelectMutualScreen({ navigation }) {
 
         <TouchableOpacity 
           style={styles.secondaryButton}
-          onPress={() => navigation.navigate('CreateMutual')}
+          onPress={handleOpenCreateMutual}
         >
           <Text style={styles.secondaryButtonText}>Crear una nueva mutual</Text>
         </TouchableOpacity>
@@ -312,5 +344,33 @@ const styles = StyleSheet.create({
     color: '#ef4444',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  revokedCard: {
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 16,
+  },
+  revokedItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  revokedIcon: {
+    fontSize: 20,
+    marginTop: 2,
+  },
+  revokedTitle: {
+    color: '#f87171',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  revokedText: {
+    color: '#cbd5e1',
+    fontSize: 12,
+    lineHeight: 17,
   }
 });

@@ -3,21 +3,50 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
 import { loansApi, authApi, baseURL } from '../api/client';
 import ScreenTitle from '../components/ScreenTitle';
+import PaymentConfigModal from '../components/PaymentConfigModal';
+import BankTransferCard from '../components/BankTransferCard';
 import { OrgContext } from '../context/OrgContext';
 import { subscribeRealtime } from '../utils/realtime';
 import { getErrorMessage, isNetworkError } from '../utils/errors';
 import { VENEZUELAN_BANKS, getBankLabel } from '../utils/banks';
 import { formatVE, parseVEAmount } from '../utils/currency';
+import { formatLocalDate, parseLocalDate } from '../utils/dates';
 import theme from '../utils/theme';
 import { OfflineEmptyState, OfflineNotice } from '../components/OfflineNotice';
+import CashDeliveryCard from '../components/CashDeliveryCard';
+import CashPayrollInput from '../components/CashPayrollInput';
+import {
+  getPersistedPaymentConfig,
+  setPersistedPaymentConfig,
+  loadUserPaymentConfig,
+  hasConfiguredPaymentMethods as checkHasConfiguredPaymentMethods,
+  getAvailablePaymentMethods,
+  formatCashPaymentSummary,
+} from '../utils/paymentConfig';
 
 const AVAILABLE_PAYMENT_METHODS = ["Pago Móvil", /* "Zelle", */ "Efectivo USD", "Efectivo Bolívares", "Transferencia Bancaria", "Binance"];
 
-export default function LoansScreen() {
+const isContribInCashUsd = (contrib, loan) => {
+  if (!contrib) return false;
+  const pm = String(contrib.payment_method || '').toLowerCase().trim();
+  if (pm === 'efectivo usd' || pm === 'efectivo_usd' || pm === 'efectivo' || pm.includes('efectivo')) {
+    return true;
+  }
+  if (loan?.accepted_payment_methods && Array.isArray(loan.accepted_payment_methods)) {
+    const methods = loan.accepted_payment_methods;
+    if (methods.includes('Efectivo USD') && !methods.includes('Pago Móvil') && !methods.includes('Transferencia Bancaria')) {
+      return true;
+    }
+  }
+  return false;
+};
+
+export default function LoansScreen({ navigation }) {
   const [loans, setLoans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
@@ -62,6 +91,9 @@ export default function LoansScreen() {
   const [notifyMethod, setNotifyMethod] = useState('');
   const [receiptUri, setReceiptUri] = useState(null);
   const [referenceText, setReferenceText] = useState('');
+  const [cashPayroll, setCashPayroll] = useState({});
+  const [cashSerials, setCashSerials] = useState('');
+  const [cashDeliveryNote, setCashDeliveryNote] = useState('');
   const [notifying, setNotifying] = useState(false);
 
   // Devolver dinero
@@ -69,22 +101,34 @@ export default function LoansScreen() {
   const [repayAmount, setRepayAmount] = useState('');
   const [repaying, setRepaying] = useState(false);
 
+  // Rechazar aporte o devolución
+  const [showRejectModal, setShowRejectModal] = useState(false);
+  const [rejectType, setRejectType] = useState('contribution'); // 'contribution' | 'repayment'
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
+
   // Configurar Métodos de Pago
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [paymentConfig, setPaymentConfig] = useState({});
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [selectedConfigMethod, setSelectedConfigMethod] = useState(null);
+  const [paymentConfigLoaded, setPaymentConfigLoaded] = useState(false);
   const [banks, setBanks] = useState(VENEZUELAN_BANKS);
-  const [isPickingBank, setIsPickingBank] = useState(false);
-  const [bankSearch, setBankSearch] = useState('');
-  const [pmErrors, setPmErrors] = useState({});
   const [copiedField, setCopiedField] = useState(null);
   const [bcvRate, setBcvRate] = useState(null);
   const [bcvDate, setBcvDate] = useState(null);
   const [isBcvOutdated, setIsBcvOutdated] = useState(false);
   const [manualBcvRate, setManualBcvRate] = useState('');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const configScrollRef = useRef(null);
+
+  // Cargar métodos de pago guardados en persistencia inmediatamente al montar
+  useEffect(() => {
+    getPersistedPaymentConfig().then((cached) => {
+      if (cached && Object.keys(cached).length > 0) {
+        setPaymentConfig(cached);
+      }
+      setPaymentConfigLoaded(true);
+    });
+  }, []);
 
   useEffect(() => {
     const showSub = Keyboard.addListener(
@@ -142,24 +186,20 @@ export default function LoansScreen() {
 
   const fetchPaymentConfig = async () => {
     try {
-      const res = await loansApi.getPaymentMethods();
-      const parsed = JSON.parse(res.payment_methods_json || "{}");
-      setPaymentConfig(parsed);
-      return parsed;
+      const config = await loadUserPaymentConfig(paymentConfig);
+      if (config && Object.keys(config).length > 0) {
+        setPaymentConfig(config);
+      }
+      setPaymentConfigLoaded(true);
+      return config;
     } catch (e) {
       console.warn("Could not fetch payment methods", e);
-      return {};
+      return paymentConfig || {};
     }
   };
 
   const hasConfiguredPaymentMethods = (config = paymentConfig) => {
-    if (!config || typeof config !== 'object') return false;
-    return Object.entries(config).some(([method, val]) => {
-      if (method === 'Pago Móvil') {
-        return val && typeof val === 'object' && Boolean(val.banco) && Boolean(val.cedula) && Boolean(val.telefono);
-      }
-      return typeof val === 'string' && val.trim().length > 0;
-    });
+    return checkHasConfiguredPaymentMethods(config);
   };
 
   const openReceiptViewer = (receiptUrl, title = 'Comprobante de Pago', extraInfo = {}) => {
@@ -182,6 +222,17 @@ export default function LoansScreen() {
   };
 
   const handlePressCreateLoan = async () => {
+    if (!isOffline && activeOrg?.role === 'founder' && activeOrg?.members_count === 1) {
+      Alert.alert(
+        "Invitaciones Requeridas",
+        "Tu mutual aún no tiene otros miembros familiares. Debes invitar a tus familiares antes de solicitar un préstamo.",
+        [
+          { text: "Invitar Familiares", onPress: () => navigation.navigate('Familia') },
+          { text: "Cancelar", style: "cancel" }
+        ]
+      );
+      return;
+    }
     const latestConfig = await fetchPaymentConfig();
     if (!hasConfiguredPaymentMethods(latestConfig)) {
       Alert.alert(
@@ -194,6 +245,16 @@ export default function LoansScreen() {
       );
       return;
     }
+    const userAvail = getAvailablePaymentMethods(latestConfig);
+    const bsMethods = userAvail.filter(m => m === 'Pago Móvil' || m === 'Transferencia Bancaria');
+    const hasUsd = userAvail.includes('Efectivo USD');
+    let initialAccepted = [];
+    if (loanCurrency === 'VES') {
+      initialAccepted = bsMethods;
+    } else {
+      initialAccepted = bsMethods.length > 0 ? bsMethods : (hasUsd ? ['Efectivo USD'] : []);
+    }
+    setAcceptedMethods(initialAccepted);
     setShowModal(true);
   };
 
@@ -230,6 +291,9 @@ export default function LoansScreen() {
     setSelectedContrib(c);
     setSelectedLoan(loanItem);
     setNotifyMethod('');
+    setCashPayroll({});
+    setCashSerials('');
+    setCashDeliveryNote('');
     setShowNotifyModal(true);
   };
 
@@ -246,10 +310,34 @@ export default function LoansScreen() {
       );
       return;
     }
+    const totalRepaid = (c.repayments || []).reduce(
+      (sum, r) => sum + (parseFloat(r.amount_usd) || 0),
+      0
+    );
+    const remaining = Math.max(0, +(c.amount_usd - totalRepaid).toFixed(2));
     setSelectedContrib(c);
     setSelectedLoan(loanItem);
-    setNotifyMethod('');
-    setRepayAmount(c.amount_usd.toString());
+    
+    // Regla: Las devoluciones de dólares en efectivo deben ser en dólares en efectivo
+    const isCashOriginal = isContribInCashUsd(c, loanItem);
+    if (isCashOriginal) {
+      setNotifyMethod('Efectivo USD');
+    } else {
+      let defaultBsMethod = 'Pago Móvil';
+      if (c.funder_payment_methods_json) {
+        try {
+          const methods = Object.keys(JSON.parse(c.funder_payment_methods_json));
+          if (methods.includes('Pago Móvil')) defaultBsMethod = 'Pago Móvil';
+          else if (methods.includes('Transferencia Bancaria')) defaultBsMethod = 'Transferencia Bancaria';
+        } catch (_) {}
+      }
+      setNotifyMethod(defaultBsMethod);
+    }
+
+    setCashPayroll({});
+    setCashSerials('');
+    setCashDeliveryNote('');
+    setRepayAmount(remaining > 0 ? remaining.toString() : c.amount_usd.toString());
     setShowRepayModal(true);
   };
 
@@ -268,6 +356,16 @@ export default function LoansScreen() {
         const calculatedUsd = parsed / effectiveBcvRate;
         setAmount(formatVE(calculatedUsd));
       }
+    }
+    if (newCurr === 'VES') {
+      const available = getAvailablePaymentMethods(paymentConfig);
+      const bsMethods = available.filter(m => m === 'Pago Móvil' || m === 'Transferencia Bancaria');
+      setAcceptedMethods(prev => {
+        if (prev.includes('Efectivo USD')) {
+          return bsMethods.length > 0 ? bsMethods : [];
+        }
+        return prev;
+      });
     }
     setLoanCurrency(newCurr);
     try {
@@ -292,31 +390,39 @@ export default function LoansScreen() {
     ? parsedLoanAmount / effectiveBcvRate
     : null;
 
+  const loadCachedLoans = async (orgId) => {
+    if (!orgId) return;
+    try {
+      const cached = await AsyncStorage.getItem(`cached_loans_${orgId}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setLoans(parsed);
+        }
+      }
+    } catch (_) {}
+  };
+
   const fetchLoans = async () => {
-    setLoading(true);
+    if (loans.length === 0) setLoading(true);
     setConnectionError(false);
+    if (activeOrg?.id && loans.length === 0) {
+      await loadCachedLoans(activeOrg.id);
+    }
     try {
       const data = await loansApi.getLoans();
-      setLoans(data);
-      if (setIsOffline) setIsOffline(false);
-      if (activeOrg?.id) {
-        AsyncStorage.setItem(`cached_loans_${activeOrg.id}`, JSON.stringify(data)).catch(() => {});
-      }
-    } catch (error) {
-      if (isNetworkError(error)) {
-        setConnectionError(true);
-        if (setIsOffline) setIsOffline(true);
-        // Rescatar préstamos cacheados si existen
+      if (Array.isArray(data)) {
+        setLoans(data);
         if (activeOrg?.id) {
-          try {
-            const cached = await AsyncStorage.getItem(`cached_loans_${activeOrg.id}`);
-            if (cached) {
-              setLoans(JSON.parse(cached));
-            }
-          } catch (_) {}
+          AsyncStorage.setItem(`cached_loans_${activeOrg.id}`, JSON.stringify(data)).catch(() => {});
         }
-      } else {
-        Alert.alert('Error', 'No se pudieron cargar los préstamos');
+      }
+      if (setIsOffline) setIsOffline(false);
+    } catch (error) {
+      setConnectionError(true);
+      if (isNetworkError(error) && setIsOffline) setIsOffline(true);
+      if (activeOrg?.id) {
+        await loadCachedLoans(activeOrg.id);
       }
     } finally {
       setLoading(false);
@@ -336,6 +442,7 @@ export default function LoansScreen() {
   useEffect(() => {
     fetchPaymentConfig();
     if (activeOrg?.id) {
+      loadCachedLoans(activeOrg.id);
       fetchLoans();
     } else if (!orgLoading) {
       setLoading(false);
@@ -348,6 +455,7 @@ export default function LoansScreen() {
       fetchUser();
       fetchPaymentConfig();
       if (activeOrg?.id) {
+        loadCachedLoans(activeOrg.id);
         fetchLoans();
       } else if (!orgLoading) {
         setLoading(false);
@@ -372,109 +480,42 @@ export default function LoansScreen() {
     return () => unsubs.forEach((u) => u());
   }, [activeOrg?.id]);
 
-  const handleOpenConfig = async () => {
-    try {
-      const res = await loansApi.getPaymentMethods();
-      setPaymentConfig(JSON.parse(res.payment_methods_json || "{}"));
-      setPmErrors({});
-      setIsPickingBank(false);
-      setSelectedConfigMethod(null);
-      setShowConfigModal(true);
-    } catch (e) {
-      Alert.alert("Error", "No se pudo cargar la configuración de pagos.");
-    }
-  };
-
-  const handleConfirmConfigMethod = () => {
-    if (selectedConfigMethod === 'Pago Móvil') {
-      const pm = paymentConfig['Pago Móvil'] || {};
-      const banco = (pm.banco || '').trim();
-      const cedula = (pm.cedula || '').trim();
-      const telefono = (pm.telefono || '').trim().replace(/[-\s]/g, '');
-
-      const isEmpty = !banco && !cedula && !telefono;
-      if (isEmpty) {
-        setPmErrors({});
-        const updatedConfig = { ...paymentConfig };
-        delete updatedConfig['Pago Móvil'];
-        setPaymentConfig(updatedConfig);
-        setSelectedConfigMethod(null);
-        return;
-      }
-
-      const errors = {};
-      if (!banco) {
-        errors.banco = 'Debes seleccionar un banco.';
-      }
-      if (!cedula) {
-        errors.cedula = 'Ingresa el número de documento.';
-      } else if (!/^\d{5,10}$/.test(cedula)) {
-        errors.cedula = 'El documento debe tener entre 5 y 10 dígitos numéricos.';
-      }
-      if (!telefono) {
-        errors.telefono = 'Ingresa el número de teléfono.';
-      } else if (!/^04\d{9}$/.test(telefono)) {
-        errors.telefono = 'El teléfono debe comenzar con 04 y tener 11 dígitos (ej. 04141234567).';
-      }
-
-      if (Object.keys(errors).length > 0) {
-        setPmErrors(errors);
-        return;
-      }
-
-      setPmErrors({});
-      setPaymentConfig({
-        ...paymentConfig,
-        'Pago Móvil': { ...(pm || {}), banco, cedula, telefono }
-      });
-      setSelectedConfigMethod(null);
-      return;
-    }
-
-    setSelectedConfigMethod(null);
-  };
-
-  const handleSaveConfig = async () => {
-    const configToSave = { ...paymentConfig };
-    
-    // Check all methods, remove empty ones
-    for (const method of Object.keys(configToSave)) {
-      if (method === 'Pago Móvil') {
-        const pm = configToSave['Pago Móvil'];
-        if (typeof pm === 'object') {
-          const isEmpty = !pm.banco && !pm.telefono && !pm.cedula;
-          if (isEmpty) {
-            delete configToSave['Pago Móvil'];
-          } else if (!pm.banco || !pm.telefono || !pm.cedula) {
-            Alert.alert('Incompleto', 'Por favor completa todos los campos de Pago Móvil (banco, documento y teléfono) o déjalos todos en blanco para eliminar el método.');
-            return;
-          }
-        }
-      } else {
-        // Other methods (string)
-        if (!configToSave[method] || configToSave[method].trim() === '') {
-          delete configToSave[method];
-        }
-      }
-    }
-    
-    setSavingConfig(true);
-    try {
-      await loansApi.updatePaymentMethods(JSON.stringify(configToSave));
-      setPaymentConfig(configToSave);
-      Alert.alert("Guardado", "Tus datos de pago han sido guardados exitosamente.");
-      setShowConfigModal(false);
-    } catch (e) {
-      Alert.alert("Error", "No se pudo guardar la configuración.");
-    } finally {
-      setSavingConfig(false);
-    }
+  const handleOpenConfig = () => {
+    setShowConfigModal(true);
   };
 
   const toggleMethod = (method) => {
-    setAcceptedMethods(prev => 
-      prev.includes(method) ? prev.filter(m => m !== method) : [...prev, method]
-    );
+    const isAvail = getAvailablePaymentMethods(paymentConfig).includes(method);
+    if (!isAvail) {
+      Alert.alert(
+        'Método no configurado',
+        `No has registrado tus datos para ${method}. ¿Deseas configurarlos ahora?`,
+        [
+          { text: 'Configurar', onPress: handleOpenConfig },
+          { text: 'Cancelar', style: 'cancel' },
+        ]
+      );
+      return;
+    }
+    const isCashUsd = method === 'Efectivo USD';
+    const isBs = method === 'Pago Móvil' || method === 'Transferencia Bancaria';
+
+    setAcceptedMethods(prev => {
+      const isCurrentlySelected = prev.includes(method);
+      if (isCurrentlySelected) {
+        return prev.filter(m => m !== method);
+      } else {
+        if (isCashUsd) {
+          // Si se selecciona efectivo en dólares debe deseleccionarse pago móvil y transferencia
+          return ['Efectivo USD'];
+        } else if (isBs) {
+          // Si se selecciona pago móvil o transferencia debe deseleccionarse efectivo dólares
+          return [...prev.filter(m => m !== 'Efectivo USD'), method];
+        } else {
+          return [...prev, method];
+        }
+      }
+    });
   };
 
   const handleCreateRequest = async () => {
@@ -486,12 +527,17 @@ export default function LoansScreen() {
       Alert.alert('Error', 'Debes aceptar al menos un método de pago');
       return;
     }
+    const hasBs = acceptedMethods.includes('Pago Móvil') || acceptedMethods.includes('Transferencia Bancaria');
+    const hasUsd = acceptedMethods.includes('Efectivo USD');
+    if (hasBs && hasUsd) {
+      Alert.alert('Error', 'La solicitud de préstamos no puede mezclar métodos de pago en bolívares con métodos de pago en dólares.');
+      return;
+    }
     
     setSubmitting(true);
     try {
-      // Validar que los métodos aceptados estén configurados
-      const res = await loansApi.getPaymentMethods();
-      const userConfig = JSON.parse(res.payment_methods_json || "{}");
+      // Validar que los métodos aceptados estén configurados (con soporte de persistencia local)
+      const userConfig = await fetchPaymentConfig();
       
       if (!hasConfiguredPaymentMethods(userConfig)) {
         Alert.alert(
@@ -510,6 +556,17 @@ export default function LoansScreen() {
          if (m === 'Pago Móvil') {
             const pm = userConfig[m];
             return !pm || !pm.banco || !pm.telefono || !pm.cedula;
+         }
+         if (m === 'Transferencia Bancaria') {
+            const tb = userConfig[m];
+            return !tb || !tb.banco || !tb.numero_cuenta || String(tb.numero_cuenta).replace(/\D/g, '').length !== 20 || !tb.titular || !tb.cedula;
+         }
+         if (m === 'Efectivo USD') {
+            const cash = userConfig[m];
+            if (typeof cash === 'object' && cash !== null) {
+              return !cash.telefono || (!cash.lugar && !cash.zona_entrega);
+            }
+            return !cash || cash.trim() === '';
          }
          return !userConfig[m] || userConfig[m].trim() === '';
       });
@@ -641,15 +698,23 @@ export default function LoansScreen() {
          const uploadRes = await loansApi.uploadFile(receiptUri);
          finalReceiptUrl = uploadRes.url;
       }
+      let finalRef = referenceText.trim();
+      if (notifyMethod === 'Efectivo USD') {
+        const cashSummary = formatCashPaymentSummary(cashPayroll, cashSerials, cashDeliveryNote);
+        finalRef = finalRef || cashSummary.fullNote;
+      }
       await loansApi.notifyPayment(selectedContrib.id, {
         payment_method: notifyMethod,
         receipt_url: finalReceiptUrl,
-        reference_text: referenceText
+        reference_text: finalRef || undefined
       });
       setShowNotifyModal(false);
       setNotifyMethod('');
       setReceiptUri(null);
       setReferenceText('');
+      setCashPayroll({});
+      setCashSerials('');
+      setCashDeliveryNote('');
       setSelectedContrib(null);
       setSelectedLoan(null);
       Alert.alert('¡Notificado!', 'El pago ha sido notificado al receptor.');
@@ -706,9 +771,32 @@ export default function LoansScreen() {
     if (!notifyMethod || !repayAmount) {
       Alert.alert('Error', 'Debes elegir el método de pago y el monto'); return;
     }
+    const isCashOriginal = isContribInCashUsd(selectedContrib, selectedLoan);
+    if (isCashOriginal && notifyMethod !== 'Efectivo USD') {
+      Alert.alert('Devolución en Efectivo Requerida', 'Las devoluciones de aportes en dólares en efectivo deben ser en dólares en efectivo.');
+      return;
+    }
+    if (!isCashOriginal && notifyMethod === 'Efectivo USD') {
+      Alert.alert('Devolución en Bolívares Requerida', 'Las devoluciones de aportes en bolívares deben realizarse mediante Pago Móvil o Transferencia Bancaria.');
+      return;
+    }
     const parsedAmount = parseFloat(repayAmount);
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
       Alert.alert('Error', 'Monto inválido'); return;
+    }
+    const totalRepaid = (selectedContrib?.repayments || [])
+      .filter(r => r.status !== 'rejected')
+      .reduce(
+        (sum, r) => sum + (parseFloat(r.amount_usd) || 0),
+        0
+      );
+    const remaining = Math.max(0, +((selectedContrib?.amount_usd || 0) - totalRepaid).toFixed(2));
+    if (remaining > 0 && parsedAmount > (remaining + 0.05)) {
+      Alert.alert(
+        'Monto Excedido',
+        `El monto a devolver ($${parsedAmount} USD) no puede exceder el saldo restante pendiente por devolver ($${remaining} USD).`
+      );
+      return;
     }
     setRepaying(true);
     try {
@@ -717,17 +805,25 @@ export default function LoansScreen() {
          const uploadRes = await loansApi.uploadFile(receiptUri);
          finalReceiptUrl = uploadRes.url;
       }
+      let finalRef = referenceText.trim();
+      if (notifyMethod === 'Efectivo USD') {
+        const cashSummary = formatCashPaymentSummary(cashPayroll, cashSerials, cashDeliveryNote);
+        finalRef = finalRef || cashSummary.fullNote;
+      }
       await loansApi.notifyRepayment(selectedContrib.id, {
         amount_usd: parsedAmount,
         payment_method: notifyMethod,
         receipt_url: finalReceiptUrl,
-        reference_text: referenceText
+        reference_text: finalRef || undefined
       });
       setShowRepayModal(false);
       setNotifyMethod('');
       setRepayAmount('');
       setReceiptUri(null);
       setReferenceText('');
+      setCashPayroll({});
+      setCashSerials('');
+      setCashDeliveryNote('');
       setSelectedContrib(null);
       setSelectedLoan(null);
       Alert.alert('¡Notificado!', 'Tu devolución ha sido notificada al aportante.');
@@ -754,15 +850,81 @@ export default function LoansScreen() {
     ]);
   };
 
+  const handlePressRejectContribution = (contrib) => {
+    setRejectType('contribution');
+    setRejectTarget(contrib);
+    setRejectReason('');
+    setShowRejectModal(true);
+  };
+
+  const handlePressRejectRepayment = (repay) => {
+    setRejectType('repayment');
+    setRejectTarget(repay);
+    setRejectReason('');
+    setShowRejectModal(true);
+  };
+
+  const handleConfirmReject = async () => {
+    if (!rejectReason || !rejectReason.trim()) {
+      Alert.alert('Campo Requerido', 'Debes ingresar el motivo por el cual rechazas este pago.');
+      return;
+    }
+    setRejecting(true);
+    try {
+      if (rejectType === 'contribution') {
+        await loansApi.rejectContributionPayment(rejectTarget.id, rejectReason.trim());
+        Alert.alert('Pago Rechazado', 'El pago ha sido rechazado y notificado al aportante.');
+      } else {
+        await loansApi.rejectRepayment(rejectTarget.id, rejectReason.trim());
+        Alert.alert('Devolución Rechazada', 'La devolución ha sido rechazada y notificada al prestatario.');
+      }
+      setShowRejectModal(false);
+      setRejectTarget(null);
+      setRejectReason('');
+      fetchLoans();
+    } catch (e) {
+      Alert.alert('Error', getErrorMessage(e, 'No se pudo rechazar'));
+    } finally {
+      setRejecting(false);
+    }
+  };
+
   const pickImage = () => {
     Alert.alert(
       'Adjuntar Comprobante',
       '¿Cómo deseas agregar el comprobante?',
       [
         {
-          text: '🖼️ Galería (Captura)',
+          text: '✂️ Galería (Recortar)',
           onPress: async () => {
             try {
+              const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+              if (status !== 'granted') {
+                Alert.alert('Permiso requerido', 'Se requiere acceso a la galería.');
+                return;
+              }
+              const result = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ImagePicker.MediaTypeOptions.Images,
+                allowsEditing: true,
+                quality: 0.8,
+              });
+              if (!result.canceled && result.assets?.[0]?.uri) {
+                setReceiptUri(result.assets[0].uri);
+              }
+            } catch (err) {
+              console.warn('Error al abrir galería:', err);
+            }
+          },
+        },
+        {
+          text: '🖼️ Galería (Original)',
+          onPress: async () => {
+            try {
+              const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+              if (status !== 'granted') {
+                Alert.alert('Permiso requerido', 'Se requiere acceso a la galería.');
+                return;
+              }
               const result = await ImagePicker.launchImageLibraryAsync({
                 mediaTypes: ImagePicker.MediaTypeOptions.Images,
                 allowsEditing: false,
@@ -804,10 +966,65 @@ export default function LoansScreen() {
 
   const onDateChange = (event, selectedDate) => {
     setShowDatePicker(false);
-    if (selectedDate) {
+    if (event?.type === 'dismissed') return;
+    if (selectedDate && selectedDate instanceof Date && !isNaN(selectedDate.getTime())) {
       setDateObj(selectedDate);
-      setEstimatedDate(selectedDate.toISOString().split('T')[0]);
+      setEstimatedDate(formatLocalDate(selectedDate));
     }
+  };
+
+  const renderPaymentMethodBadge = (method) => {
+    if (!method) return null;
+    const m = String(method).trim();
+    let iconName = 'card-outline';
+    let label = m;
+    let bg = 'rgba(148, 163, 184, 0.12)';
+    let border = 'rgba(148, 163, 184, 0.3)';
+    let textColor = '#cbd5e1';
+    let iconColor = '#cbd5e1';
+    let iconSize = 13;
+
+    const lower = m.toLowerCase();
+    if (lower.includes('pago móvil') || lower.includes('pago movil')) {
+      iconName = 'phone-portrait-outline';
+      label = 'Pago Móvil';
+      bg = 'rgba(2, 132, 199, 0.14)';
+      border = 'rgba(56, 189, 248, 0.35)';
+      textColor = '#38bdf8';
+      iconColor = '#38bdf8';
+      iconSize = 13;
+    } else if (lower.includes('transferencia')) {
+      iconName = 'swap-horizontal';
+      label = 'Transferencia';
+      bg = 'rgba(99, 102, 241, 0.14)';
+      border = 'rgba(129, 140, 248, 0.35)';
+      textColor = '#a5b4fc';
+      iconColor = '#a5b4fc';
+      iconSize = 15;
+    } else if (lower.includes('efectivo')) {
+      iconName = 'cash-outline';
+      label = 'Efectivo';
+      bg = 'rgba(16, 185, 129, 0.14)';
+      border = 'rgba(52, 211, 153, 0.35)';
+      textColor = '#34d399';
+      iconColor = '#34d399';
+      iconSize = 13;
+    } else if (lower.includes('propio') || lower.includes('gestor') || lower.includes('beneficiario')) {
+      iconName = 'person-outline';
+      label = 'Aporte Propio';
+      bg = 'rgba(245, 158, 11, 0.14)';
+      border = 'rgba(251, 191, 36, 0.35)';
+      textColor = '#fbbf24';
+      iconColor = '#fbbf24';
+      iconSize = 13;
+    }
+
+    return (
+      <View key={m} style={[styles.methodBadge, { backgroundColor: bg, borderColor: border }]}>
+        <Ionicons name={iconName} size={iconSize} color={iconColor} style={styles.methodBadgeIcon} />
+        <Text style={[styles.methodBadgeText, { color: textColor }]}>{label}</Text>
+      </View>
+    );
   };
 
   const renderLoanCard = ({ item }) => {
@@ -854,9 +1071,14 @@ export default function LoansScreen() {
         )}
 
         {item.accepted_payment_methods && item.accepted_payment_methods.length > 0 && (
-          <Text style={styles.methodsText}>
-            💳 Acepta: {item.accepted_payment_methods.join(", ")}
-          </Text>
+          <View style={styles.acceptedMethodsWrap}>
+            <Text style={styles.acceptedMethodsLabel}>Acepta:</Text>
+            {item.accepted_payment_methods.map((method, idx) => (
+              <React.Fragment key={idx}>
+                {renderPaymentMethodBadge(method)}
+              </React.Fragment>
+            ))}
+          </View>
         )}
 
         <View style={styles.progressContainer}>
@@ -878,6 +1100,13 @@ export default function LoansScreen() {
                 repaid:        { bg: 'rgba(16, 185, 129, 0.10)', border: '#10b981', badgeBg: '#047857', badgeText: '#a7f3d0', icon: '🎉', label: 'Devuelto' },
               };
               const cs = csMap[c.status] || { bg: 'rgba(100,116,139,0.08)', border: '#475569', badgeBg: '#334155', badgeText: '#94a3b8', icon: '📋', label: c.status };
+              const totalRepaid = (c.repayments || []).reduce(
+                (sum, r) => sum + (parseFloat(r.amount_usd) || 0),
+                0
+              );
+              const remainingToRepay = Math.max(0, +(c.amount_usd - totalRepaid).toFixed(2));
+              const hasRepayments = c.repayments && c.repayments.length > 0;
+              const canRepayMore = isMine && (c.status === 'verified' || c.status === 'repay_notified') && remainingToRepay > 0;
               return (
                 <View key={c.id} style={[styles.contribCard, { backgroundColor: cs.bg, borderLeftColor: cs.border }]}>
                   {/* Cabecera: nombre + monto + badge de estado */}
@@ -902,12 +1131,7 @@ export default function LoansScreen() {
                   {/* Detalles de pago */}
                   {(c.payment_method || c.reference_text) && (
                     <View style={styles.contribMeta}>
-                      {c.payment_method ? (
-                        <View style={styles.contribMetaRow}>
-                          <Text style={styles.contribMetaIcon}>💳</Text>
-                          <Text style={styles.contribMetaText}>{c.payment_method}</Text>
-                        </View>
-                      ) : null}
+                      {c.payment_method ? renderPaymentMethodBadge(c.payment_method) : null}
                       {c.reference_text ? (
                         <View style={styles.contribMetaRow}>
                           <Text style={styles.contribMetaIcon}>#</Text>
@@ -936,21 +1160,31 @@ export default function LoansScreen() {
                     <View style={styles.repaymentsList}>
                       {c.repayments.map(r => {
                         const repayPending = r.status === 'paid';
+                        const repayRejected = r.status === 'rejected';
+                        const borderColor = repayRejected ? '#ef4444' : (repayPending ? '#eab308' : '#10b981');
                         return (
-                          <View key={r.id} style={[styles.repaymentRow, { borderColor: repayPending ? '#eab308' : '#10b981' }]}>
+                          <View key={r.id} style={[styles.repaymentRow, { borderColor }]}>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                              <Text style={{ fontSize: 13 }}>{repayPending ? '⏳' : '✅'}</Text>
-                              <Text style={[styles.repaymentAmount, { color: repayPending ? '#facc15' : '#34d399' }]}>
+                              <Text style={{ fontSize: 13 }}>{repayRejected ? '❌' : (repayPending ? '⏳' : '✅')}</Text>
+                              <Text style={[styles.repaymentAmount, { color: repayRejected ? '#f87171' : (repayPending ? '#facc15' : '#34d399') }]}>
                                 Devolución ${r.amount_usd}
                               </Text>
-                              <View style={[styles.repaymentBadge, { backgroundColor: repayPending ? 'rgba(202,138,4,0.2)' : 'rgba(16,185,129,0.2)', borderColor: repayPending ? '#ca8a04' : '#059669' }]}>
-                                <Text style={{ fontSize: 10, fontWeight: '700', color: repayPending ? '#fde047' : '#6ee7b7' }}>
-                                  {repayPending ? 'Por validar' : 'Validada'}
+                              <View style={[styles.repaymentBadge, {
+                                backgroundColor: repayRejected ? 'rgba(239,68,68,0.2)' : (repayPending ? 'rgba(202,138,4,0.2)' : 'rgba(16,185,129,0.2)'),
+                                borderColor: repayRejected ? '#ef4444' : (repayPending ? '#ca8a04' : '#059669')
+                              }]}>
+                                <Text style={{ fontSize: 10, fontWeight: '700', color: repayRejected ? '#fca5a5' : (repayPending ? '#fde047' : '#6ee7b7') }}>
+                                  {repayRejected ? 'Rechazada' : (repayPending ? 'Por validar' : 'Validada')}
                                 </Text>
                               </View>
                             </View>
-                            {r.payment_method ? (<Text style={styles.contribMetaText}>💳 {r.payment_method}</Text>) : null}
+                            {r.payment_method ? renderPaymentMethodBadge(r.payment_method) : null}
                             {r.reference_text ? (<Text style={styles.contribMetaText}># {r.reference_text}</Text>) : null}
+                            {r.rejection_reason ? (
+                              <Text style={{ fontSize: 11, color: '#f87171', marginTop: 4, fontStyle: 'italic' }}>
+                                ⚠️ Motivo de rechazo: {r.rejection_reason}
+                              </Text>
+                            ) : null}
                             {r.receipt_url ? (
                               <TouchableOpacity 
                                 style={styles.receiptLinkBtnSmall}
@@ -964,13 +1198,40 @@ export default function LoansScreen() {
                               </TouchableOpacity>
                             ) : null}
                             {c.funder_id === user?.id && r.status === 'paid' && (
-                              <TouchableOpacity style={[styles.smallActionBtn, { backgroundColor: '#10b981', marginTop: 6, alignSelf: 'flex-start' }]} onPress={() => handleVerifyRepayment(r.id)}>
-                                <Text style={styles.smallActionText}>Validar Devolución</Text>
-                              </TouchableOpacity>
+                              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                                <TouchableOpacity
+                                  style={[styles.smallActionBtn, { backgroundColor: '#ef4444' }]}
+                                  onPress={() => handlePressRejectRepayment(r)}
+                                >
+                                  <Text style={styles.smallActionText}>✕ Rechazar</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  style={[styles.smallActionBtn, { backgroundColor: '#10b981' }]}
+                                  onPress={() => handleVerifyRepayment(r.id)}
+                                >
+                                  <Text style={styles.smallActionText}>✔ Validar Devolución</Text>
+                                </TouchableOpacity>
+                              </View>
                             )}
                           </View>
                         );
                       })}
+                    </View>
+                  )}
+
+                  {c.rejection_reason && c.status === 'pledged' && (
+                    <View style={{ backgroundColor: 'rgba(239,68,68,0.12)', borderWidth: 1, borderColor: '#ef4444', borderRadius: 8, padding: 8, marginTop: 6 }}>
+                      <Text style={{ color: '#f87171', fontSize: 11, fontWeight: '600' }}>
+                        ⚠️ Pago anterior rechazado: {c.rejection_reason}
+                      </Text>
+                    </View>
+                  )}
+
+                  {hasRepayments && remainingToRepay > 0 && (
+                    <View style={styles.remainingRepayBox}>
+                      <Text style={styles.remainingRepayText}>
+                        Saldo pendiente por devolver: <Text style={{ fontWeight: 'bold', color: '#facc15' }}>${remainingToRepay} USD</Text>
+                      </Text>
                     </View>
                   )}
 
@@ -986,14 +1247,29 @@ export default function LoansScreen() {
                         </TouchableOpacity>
                       </>
                     )}
-                    {isMine && c.status === 'paid' && (
-                      <TouchableOpacity style={[styles.contribActionPrimary, { backgroundColor: '#059669' }]} onPress={() => handleVerify(c.id)}>
-                        <Text style={styles.contribActionPrimaryText}>✔ Validar Pago</Text>
+                    {isMine && c.status === 'pledged' && c.funder_id !== user?.id && (
+                      <TouchableOpacity style={[styles.contribActionDanger, { backgroundColor: '#b91c1c' }]} onPress={() => handleCancelContribution(c.id)}>
+                        <Text style={styles.contribActionDangerText}>Liberar Cupo</Text>
                       </TouchableOpacity>
                     )}
-                    {isMine && c.status === 'verified' && (
-                      <TouchableOpacity style={[styles.contribActionPrimary, { backgroundColor: '#b45309' }]} onPress={() => handlePressRepay(c, item)}>
-                        <Text style={styles.contribActionPrimaryText}>↩ Devolver</Text>
+                    {isMine && c.status === 'paid' && (
+                      <View style={{ flexDirection: 'row', gap: 8, flex: 1, justifyContent: 'flex-end' }}>
+                        <TouchableOpacity style={[styles.contribActionDanger, { backgroundColor: '#ef4444' }]} onPress={() => handlePressRejectContribution(c)}>
+                          <Text style={styles.contribActionDangerText}>✕ Rechazar</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.contribActionPrimary, { backgroundColor: '#059669' }]} onPress={() => handleVerify(c.id)}>
+                          <Text style={styles.contribActionPrimaryText}>✔ Validar Pago</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                    {canRepayMore && (
+                      <TouchableOpacity
+                        style={[styles.contribActionPrimary, { backgroundColor: hasRepayments ? '#d97706' : '#b45309' }]}
+                        onPress={() => handlePressRepay(c, item)}
+                      >
+                        <Text style={styles.contribActionPrimaryText}>
+                          {hasRepayments ? '➕ Devolver más' : '↩ Devolver'}
+                        </Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -1006,7 +1282,11 @@ export default function LoansScreen() {
         <View style={styles.cardFooter}>
           {isMine ? (
             <View style={{ gap: 10 }}>
-              {item.status === 'pending' && (
+              {item.status !== 'repaid' &&
+                item.status !== 'cancelled' &&
+                (item.amount_paid || 0) === 0 &&
+                (item.amount_verified || 0) === 0 &&
+                !(item.contributions || []).some(c => ['paid', 'verified', 'repay_notified', 'repaid'].includes(c.status)) && (
                 <TouchableOpacity style={[styles.actionButton, styles.cancelButton]} onPress={() => handleCancelLoan(item.id)}>
                   <Text style={styles.cancelButtonText}>Cancelar Solicitud</Text>
                 </TouchableOpacity>
@@ -1063,7 +1343,7 @@ export default function LoansScreen() {
         ) : null}
       </View>
 
-      {!hasConfiguredPaymentMethods() && (
+      {!isOffline && !connectionError && paymentConfigLoaded && !hasConfiguredPaymentMethods() && (
         <TouchableOpacity 
           style={styles.missingPmBanner} 
           onPress={handleOpenConfig}
@@ -1076,6 +1356,25 @@ export default function LoansScreen() {
             <Text style={styles.missingPmBannerTitle}>Datos de pago pendientes</Text>
             <Text style={styles.missingPmBannerSubtitle}>
               Debes registrar al menos un método de pago antes de poder aportar o pedir prestado. Toca aquí para configurarlo.
+            </Text>
+          </View>
+          <Text style={styles.missingPmBannerArrow}>›</Text>
+        </TouchableOpacity>
+      )}
+
+      {!isOffline && activeOrg?.role === 'founder' && activeOrg?.members_count === 1 && (
+        <TouchableOpacity 
+          style={styles.missingPmBanner} 
+          onPress={() => navigation.navigate('Familia')}
+          activeOpacity={0.8}
+        >
+          <View style={styles.missingPmBannerIconBox}>
+            <Text style={styles.missingPmBannerIcon}>👥</Text>
+          </View>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Text style={styles.missingPmBannerTitle}>Invitaciones pendientes</Text>
+            <Text style={styles.missingPmBannerSubtitle}>
+              Tu mutual aún no tiene otros miembros. Debes invitar a tus familiares antes de solicitar o aportar a préstamos. Toca aquí para invitar miembros.
             </Text>
           </View>
           <Text style={styles.missingPmBannerArrow}>›</Text>
@@ -1219,10 +1518,25 @@ export default function LoansScreen() {
               </View>
               
               <Text style={styles.label}>Fecha Límite Sugerida</Text>
-              <TouchableOpacity style={styles.input} onPress={() => setShowDatePicker(true)}>
+              <TouchableOpacity
+                style={styles.input}
+                onPress={() => {
+                  if (estimatedDate) {
+                    setDateObj(parseLocalDate(estimatedDate));
+                  }
+                  setShowDatePicker(true);
+                }}
+              >
                 <Text style={{color: estimatedDate ? '#fff' : '#94a3b8'}}>{estimatedDate || "Tocar para seleccionar fecha"}</Text>
               </TouchableOpacity>
-              {showDatePicker && <DateTimePicker value={dateObj} mode="date" display="default" onChange={onDateChange} />}
+              {showDatePicker && (
+                <DateTimePicker
+                  value={dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date()}
+                  mode="date"
+                  display="default"
+                  onChange={onDateChange}
+                />
+              )}
               
               <Text style={styles.label}>Motivo</Text>
               <TextInput style={[styles.input, { height: 80, textAlignVertical: 'top' }]} multiline value={motive} onChangeText={setMotive} />
@@ -1231,7 +1545,10 @@ export default function LoansScreen() {
               <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 20}}>
                 {AVAILABLE_PAYMENT_METHODS.map(method => {
                   const isSelected = acceptedMethods.includes(method);
-                  const isDisabled = method !== "Pago Móvil";
+                  const isDisabled =
+                    method !== "Pago Móvil" &&
+                    method !== "Transferencia Bancaria" &&
+                    method !== "Efectivo USD";
                   return (
                     <TouchableOpacity 
                       key={method} 
@@ -1267,297 +1584,15 @@ export default function LoansScreen() {
       </Modal>
 
       {/* Modal para Configurar Datos de Pago */}
-      <Modal 
-        visible={showConfigModal} 
-        animationType="slide" 
-        transparent={true}
-        statusBarTranslucent={true}
-        onRequestClose={() => {
-          if (isPickingBank) {
-            setIsPickingBank(false);
-          } else if (selectedConfigMethod) {
-            setSelectedConfigMethod(null);
-            setPmErrors({});
-          } else {
-            setShowConfigModal(false);
-          }
+      <PaymentConfigModal
+        visible={showConfigModal}
+        onClose={() => setShowConfigModal(false)}
+        onSuccess={(savedConfig) => {
+          setPaymentConfig(savedConfig);
+          setPaymentConfigLoaded(true);
         }}
-      >
-        <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={[styles.modalOverlay, keyboardVisible && styles.modalOverlayShifted]}
-        >
-          <View style={[styles.modalContent, { maxHeight: keyboardVisible ? (Platform.OS === 'android' ? '70%' : '80%') : '90%' }]}>
-            <ScrollView
-              ref={configScrollRef}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={true}
-              nestedScrollEnabled={true}
-              contentContainerStyle={{ flexGrow: 1, paddingRight: 12, paddingBottom: keyboardVisible ? 40 : 15 }}
-            >
-              {!selectedConfigMethod ? (
-                <>
-                  <Text style={styles.modalTitle}>Mis Datos de Pago</Text>
-                  <Text style={{color: '#94a3b8', marginBottom: 15}}>Selecciona un método para configurarlo.</Text>
-                  
-                  {AVAILABLE_PAYMENT_METHODS.map(method => {
-                    const isConfigured = !!paymentConfig[method];
-                    const isDisabled = method !== "Pago Móvil";
-                    return (
-                      <TouchableOpacity 
-                        key={method} 
-                        style={[styles.input, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, isDisabled && { opacity: 0.5 }]}
-                        onPress={() => {
-                          if (isDisabled) {
-                            Alert.alert("En desarrollo", "Esta opción de pago aún no está implementada.");
-                            return;
-                          }
-                          setSelectedConfigMethod(method);
-                        }}
-                        activeOpacity={isDisabled ? 1 : 0.7}
-                      >
-                        <Text style={[{color: '#fff'}, isDisabled && {color: '#94a3b8'}]}>{method}</Text>
-                        {isConfigured && <Text style={{color: '#10b981', fontSize: 12}}>✓ Configurado</Text>}
-                      </TouchableOpacity>
-                    );
-                  })}
-    
-                  <View style={styles.modalActions}>
-                    <TouchableOpacity style={styles.modalCancel} onPress={() => setShowConfigModal(false)}><Text style={styles.modalCancelText}>Cerrar</Text></TouchableOpacity>
-                    <TouchableOpacity style={styles.modalSubmit} onPress={handleSaveConfig} disabled={savingConfig}>
-                      {savingConfig ? <ActivityIndicator color="#fff" /> : <Text style={styles.modalSubmitText}>Guardar Todo</Text>}
-                    </TouchableOpacity>
-                  </View>
-                </>
-              ) : isPickingBank ? (
-                <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 15 }}>
-                    <TouchableOpacity onPress={() => setIsPickingBank(false)} style={{ marginRight: 15 }}>
-                      <Text style={{ color: '#3b82f6', fontSize: 16 }}>← Volver</Text>
-                    </TouchableOpacity>
-                    <Text style={[styles.modalTitle, { marginBottom: 0 }]}>Seleccionar Banco</Text>
-                  </View>
-
-                  <TextInput 
-                    style={[styles.input, { marginBottom: 10 }]} 
-                    value={bankSearch}
-                    onChangeText={setBankSearch}
-                    placeholder="Buscar por nombre o código (ej. 0102)..."
-                    placeholderTextColor="#475569"
-                    autoFocus={true}
-                  />
-
-                  <View style={{ maxHeight: keyboardVisible ? 180 : 280, borderWidth: 1, borderColor: '#334155', borderRadius: 8, overflow: 'hidden', marginBottom: 15 }}>
-                    <ScrollView nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
-                      {banks
-                        .filter(b => {
-                          if (!bankSearch.trim()) return true;
-                          const q = bankSearch.toLowerCase().trim();
-                          return b.code.includes(q) || b.name.toLowerCase().includes(q);
-                        })
-                        .map(b => {
-                          const isSelected = paymentConfig['Pago Móvil']?.banco === b.code;
-                          return (
-                            <TouchableOpacity
-                              key={b.code}
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                paddingVertical: 12,
-                                paddingHorizontal: 12,
-                                backgroundColor: isSelected ? '#1e293b' : '#0f172a',
-                                borderBottomWidth: 1,
-                                borderBottomColor: '#1e293b',
-                              }}
-                              onPress={() => {
-                                setPaymentConfig({
-                                  ...paymentConfig,
-                                  'Pago Móvil': { ...(paymentConfig['Pago Móvil'] || {}), banco: b.code }
-                                });
-                                setPmErrors(prev => ({ ...prev, banco: null }));
-                                setIsPickingBank(false);
-                              }}
-                            >
-                              <View style={{
-                                backgroundColor: '#1e3a8a',
-                                paddingHorizontal: 8,
-                                paddingVertical: 3,
-                                borderRadius: 6,
-                                marginRight: 10,
-                              }}>
-                                <Text style={{ color: '#93c5fd', fontWeight: '700', fontSize: 13 }}>{b.code}</Text>
-                              </View>
-                              <Text style={{ color: '#fff', fontSize: 14, flex: 1 }}>{b.name}</Text>
-                              {isSelected && (
-                                <Text style={{ color: '#10b981', fontWeight: 'bold', fontSize: 16, marginLeft: 8 }}>✓</Text>
-                              )}
-                            </TouchableOpacity>
-                          );
-                        })}
-                    </ScrollView>
-                  </View>
-
-                  <View style={styles.modalActions}>
-                    <TouchableOpacity style={[styles.modalCancel, { width: '100%' }]} onPress={() => setIsPickingBank(false)}>
-                      <Text style={styles.modalCancelText}>Cancelar</Text>
-                    </TouchableOpacity>
-                  </View>
-                </>
-              ) : (
-                <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 15 }}>
-                    <TouchableOpacity onPress={() => { setPmErrors({}); setSelectedConfigMethod(null); }} style={{ marginRight: 15 }}>
-                      <Text style={{ color: '#3b82f6', fontSize: 16 }}>← Volver</Text>
-                    </TouchableOpacity>
-                    <Text style={[styles.modalTitle, { marginBottom: 0 }]}>{selectedConfigMethod}</Text>
-                  </View>
-                  
-                  {selectedConfigMethod === 'Pago Móvil' ? (
-                    <View>
-                      <Text style={styles.label}>Banco</Text>
-                      <TouchableOpacity 
-                        style={[
-                          styles.input, 
-                          { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12 },
-                          pmErrors.banco && { borderColor: '#ef4444', borderWidth: 1.5, backgroundColor: 'rgba(239, 68, 68, 0.08)' }
-                        ]} 
-                        onPress={() => {
-                          setBankSearch('');
-                          setIsPickingBank(true);
-                        }}
-                      >
-                        <Text 
-                          style={{ 
-                            color: paymentConfig['Pago Móvil']?.banco ? '#fff' : '#64748b', 
-                            fontSize: 15,
-                            flex: 1 
-                          }}
-                          numberOfLines={1}
-                        >
-                          {paymentConfig['Pago Móvil']?.banco 
-                            ? getBankLabel(paymentConfig['Pago Móvil']?.banco, banks)
-                            : 'Selecciona tu banco...'}
-                        </Text>
-                        <Text style={{ color: '#60a5fa', fontSize: 13, fontWeight: '600', marginLeft: 8 }}>
-                          Elegir ▼
-                        </Text>
-                      </TouchableOpacity>
-                      {pmErrors.banco && (
-                        <Text style={{ color: '#ef4444', fontSize: 12, marginTop: -8, marginBottom: 12 }}>
-                          {pmErrors.banco}
-                        </Text>
-                      )}
-                      
-                      <Text style={styles.label}>Tipo de documento</Text>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 15 }}>
-                        {['Persona', 'Comercio', 'Comuna'].map(tipo => (
-                          <TouchableOpacity 
-                            key={tipo}
-                            style={[
-                              styles.methodPill, 
-                              (paymentConfig['Pago Móvil']?.tipo_doc || 'Persona') === tipo ? styles.methodPillActive : null,
-                              { flex: 1, marginHorizontal: 2 }
-                            ]}
-                            onPress={() => setPaymentConfig({
-                              ...paymentConfig, 
-                              'Pago Móvil': { ...(paymentConfig['Pago Móvil'] || {}), tipo_doc: tipo }
-                            })}
-                          >
-                            <Text style={
-                              (paymentConfig['Pago Móvil']?.tipo_doc || 'Persona') === tipo ? styles.methodPillTextActive : styles.methodPillText
-                            }>{tipo}</Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                      
-                      <Text style={styles.label}>Número de documento</Text>
-                      <TextInput 
-                        style={[
-                          styles.input,
-                          pmErrors.cedula && { borderColor: '#ef4444', borderWidth: 1.5, backgroundColor: 'rgba(239, 68, 68, 0.08)' }
-                        ]} 
-                        keyboardType="numeric"
-                        value={paymentConfig['Pago Móvil']?.cedula || ''} 
-                        onChangeText={text => {
-                          setPaymentConfig({
-                            ...paymentConfig, 
-                            'Pago Móvil': { ...(paymentConfig['Pago Móvil'] || {}), cedula: text }
-                          });
-                          if (pmErrors.cedula) setPmErrors(prev => ({ ...prev, cedula: null }));
-                        }}
-                        onFocus={() => {
-                          setTimeout(() => {
-                            configScrollRef.current?.scrollTo({ y: 120, animated: true });
-                          }, 150);
-                        }}
-                        placeholder="12345678"
-                        placeholderTextColor="#475569"
-                      />
-                      {pmErrors.cedula && (
-                        <Text style={{ color: '#ef4444', fontSize: 12, marginTop: -8, marginBottom: 12 }}>
-                          {pmErrors.cedula}
-                        </Text>
-                      )}
-                      
-                      <Text style={styles.label}>Teléfono</Text>
-                      <TextInput 
-                        style={[
-                          styles.input,
-                          pmErrors.telefono && { borderColor: '#ef4444', borderWidth: 1.5, backgroundColor: 'rgba(239, 68, 68, 0.08)' }
-                        ]} 
-                        keyboardType="phone-pad"
-                        value={paymentConfig['Pago Móvil']?.telefono || ''} 
-                        onChangeText={text => {
-                          setPaymentConfig({
-                            ...paymentConfig, 
-                            'Pago Móvil': { ...(paymentConfig['Pago Móvil'] || {}), telefono: text }
-                          });
-                          if (pmErrors.telefono) setPmErrors(prev => ({ ...prev, telefono: null }));
-                        }}
-                        onFocus={() => {
-                          setTimeout(() => {
-                            configScrollRef.current?.scrollToEnd({ animated: true });
-                          }, 150);
-                        }}
-                        placeholder="04141234567"
-                        placeholderTextColor="#475569"
-                      />
-                      {pmErrors.telefono && (
-                        <Text style={{ color: '#ef4444', fontSize: 12, marginTop: -8, marginBottom: 12 }}>
-                          {pmErrors.telefono}
-                        </Text>
-                      )}
-                    </View>
-                  ) : (
-                    <View>
-                      <Text style={styles.label}>Detalles de {selectedConfigMethod}</Text>
-                      <TextInput 
-                        style={[styles.input, { height: 100, textAlignVertical: 'top' }]} 
-                        multiline
-                        value={typeof paymentConfig[selectedConfigMethod] === 'string' ? paymentConfig[selectedConfigMethod] : ''} 
-                        onChangeText={text => setPaymentConfig({...paymentConfig, [selectedConfigMethod]: text})}
-                        onFocus={() => {
-                          setTimeout(() => {
-                            configScrollRef.current?.scrollToEnd({ animated: true });
-                          }, 150);
-                        }}
-                        placeholder={`Ingresa los datos para ${selectedConfigMethod}...`}
-                        placeholderTextColor="#475569"
-                      />
-                    </View>
-                  )}
-                  
-                  <View style={styles.modalActions}>
-                    <TouchableOpacity style={[styles.modalSubmit, { width: '100%' }]} onPress={handleConfirmConfigMethod}>
-                      <Text style={styles.modalSubmitText}>Confirmar</Text>
-                    </TouchableOpacity>
-                  </View>
-                </>
-              )}
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        initialConfig={paymentConfig}
+      />
 
       {/* Modal para Prometer Aporte */}
       <Modal visible={showPledgeModal} animationType="fade" transparent={true} statusBarTranslucent={true} onRequestClose={() => setShowPledgeModal(false)}>
@@ -1622,7 +1657,10 @@ export default function LoansScreen() {
               <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 20}}>
                 {(selectedLoan?.accepted_payment_methods?.length > 0 ? selectedLoan.accepted_payment_methods : AVAILABLE_PAYMENT_METHODS).map(method => {
                   const isSelected = notifyMethod === method;
-                  const isDisabled = method !== "Pago Móvil";
+                  const isDisabled =
+                    method !== "Pago Móvil" &&
+                    method !== "Transferencia Bancaria" &&
+                    method !== "Efectivo USD";
                   return (
                     <TouchableOpacity 
                       key={method} 
@@ -1654,12 +1692,34 @@ export default function LoansScreen() {
                     try {
                       const config = JSON.parse(selectedLoan.requester_payment_methods_json)[notifyMethod];
                       if (!config) return <Text style={{color: '#94a3b8'}}>El solicitante no configuró datos para este método. Deberás coordinar por otro medio.</Text>;
+                      if (notifyMethod === 'Efectivo USD' && typeof config === 'object') {
+                        return (
+                          <CashDeliveryCard
+                            data={config}
+                            montoUsd={selectedContrib?.amount_usd}
+                            recipientName={selectedLoan?.requester_name}
+                          />
+                        );
+                      }
+                      if (notifyMethod === 'Transferencia Bancaria' && typeof config === 'object') {
+                        const montoBs = effectiveBcvRate ? (selectedContrib?.amount_usd * effectiveBcvRate).toFixed(2) : null;
+                        return (
+                          <BankTransferCard
+                            data={config}
+                            montoBs={montoBs}
+                            recipientName={selectedLoan?.requester_name}
+                            tasaLabel={`Tasa BCV: ${effectiveBcvRate}`}
+                            banks={banks}
+                          />
+                        );
+                      }
                       if (notifyMethod === 'Pago Móvil' && typeof config === 'object') {
                         const getPrefix = (tipo) => {
-                          if (!tipo) return 'V';
-                          if (tipo === 'Persona') return 'V';
-                          if (tipo === 'Comercio') return 'J';
-                          if (tipo === 'Comuna') return 'G';
+                          if (!tipo || tipo === 'Persona' || tipo === 'V') return 'V';
+                          if (tipo === 'Extranjero' || tipo === 'E') return 'E';
+                          if (tipo === 'Comercio' || tipo === 'J') return 'J';
+                          if (tipo === 'Gubernamental' || tipo === 'G') return 'G';
+                          if (tipo === 'Comuna' || tipo === 'C') return 'C';
                           return tipo[0] || 'V';
                         };
                         const docPrefix = getPrefix(config.tipo_doc);
@@ -1729,20 +1789,49 @@ export default function LoansScreen() {
                 </View>
               ) : null}
 
-              <Text style={styles.label}>Referencia (Opcional)</Text>
-              <TextInput style={[styles.input, {marginBottom: 10}]} value={referenceText} onChangeText={setReferenceText} placeholder="Ej. Número de referencia o nota" placeholderTextColor="#475569" />
+              {notifyMethod === 'Efectivo USD' ? (
+                <>
+                  <CashPayrollInput
+                    targetAmount={parseFloat(repayAmount) || selectedContrib?.amount_usd || 0}
+                    payroll={cashPayroll}
+                    onPayrollChange={setCashPayroll}
+                    serials={cashSerials}
+                    onSerialsChange={setCashSerials}
+                    deliveryNote={cashDeliveryNote}
+                    onDeliveryNoteChange={setCashDeliveryNote}
+                  />
 
-              <Text style={styles.label}>Comprobante (Opcional)</Text>
-              <TouchableOpacity style={[styles.input, {alignItems: 'center', backgroundColor: 'rgba(59, 130, 246, 0.1)'}]} onPress={pickImage}>
-                <Text style={{color: '#60a5fa', fontWeight: 'bold'}}>{receiptUri ? "📎 Cambiar Comprobante" : "📎 Adjuntar Comprobante"}</Text>
-              </TouchableOpacity>
-              {receiptUri && (
-                <View style={{ marginBottom: 15 }}>
-                  <Image source={{ uri: receiptUri }} style={{ width: '100%', height: 160, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.3)' }} resizeMode="contain" />
-                  <TouchableOpacity onPress={() => setReceiptUri(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
-                    <Text style={{ color: '#ef4444', fontSize: 13, fontWeight: '600' }}>🗑️ Quitar comprobante</Text>
+                  <Text style={styles.label}>Foto de los billetes o entrega (Opcional)</Text>
+                  <TouchableOpacity style={[styles.input, {alignItems: 'center', backgroundColor: 'rgba(59, 130, 246, 0.1)'}]} onPress={pickImage}>
+                    <Text style={{color: '#60a5fa', fontWeight: 'bold'}}>{receiptUri ? "📷 Cambiar Foto de Billetes" : "📎 Adjuntar Foto de Billetes (Opcional)"}</Text>
                   </TouchableOpacity>
-                </View>
+                  {receiptUri && (
+                    <View style={{ marginBottom: 15 }}>
+                      <Image source={{ uri: receiptUri }} style={{ width: '100%', height: 160, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.3)' }} resizeMode="contain" />
+                      <TouchableOpacity onPress={() => setReceiptUri(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
+                        <Text style={{ color: '#ef4444', fontSize: 13, fontWeight: '600' }}>🗑️ Quitar foto</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Text style={styles.label}>Referencia (Opcional)</Text>
+                  <TextInput style={[styles.input, {marginBottom: 10}]} value={referenceText} onChangeText={setReferenceText} placeholder="Ej. Número de referencia o nota" placeholderTextColor="#475569" />
+
+                  <Text style={styles.label}>Comprobante (Opcional)</Text>
+                  <TouchableOpacity style={[styles.input, {alignItems: 'center', backgroundColor: 'rgba(59, 130, 246, 0.1)'}]} onPress={pickImage}>
+                    <Text style={{color: '#60a5fa', fontWeight: 'bold'}}>{receiptUri ? "📎 Cambiar Comprobante" : "📎 Adjuntar Comprobante"}</Text>
+                  </TouchableOpacity>
+                  {receiptUri && (
+                    <View style={{ marginBottom: 15 }}>
+                      <Image source={{ uri: receiptUri }} style={{ width: '100%', height: 160, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.3)' }} resizeMode="contain" />
+                      <TouchableOpacity onPress={() => setReceiptUri(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
+                        <Text style={{ color: '#ef4444', fontSize: 13, fontWeight: '600' }}>🗑️ Quitar comprobante</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </>
               )}
               
               <View style={styles.modalActions}>
@@ -1772,59 +1861,139 @@ export default function LoansScreen() {
               <Text style={styles.modalTitle}>Devolver Dinero</Text>
               
               {selectedContrib && selectedLoan && (
-                <View style={{marginBottom: 15, padding: 10, backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 8}}>
-                  <Text style={{color: '#f8fafc'}}>Acreedor: <Text style={{fontWeight: 'bold'}}>{selectedContrib.funder_name}</Text></Text>
-                  <Text style={{color: '#94a3b8'}}>Monto original: ${selectedContrib.amount_usd}</Text>
+                <View style={{marginBottom: 15, padding: 12, backgroundColor: 'rgba(0,0,0,0.25)', borderRadius: 8}}>
+                  <Text style={{color: '#f8fafc', fontSize: 14}}>
+                    Acreedor: <Text style={{fontWeight: 'bold'}}>{selectedContrib.funder_name}</Text>
+                  </Text>
+                  <Text style={{color: '#94a3b8', fontSize: 13, marginTop: 2}}>
+                    Monto original del aporte: <Text style={{fontWeight: '600'}}>${selectedContrib.amount_usd} USD</Text>
+                  </Text>
+                  {(() => {
+                    const totalRepaid = (selectedContrib.repayments || []).reduce(
+                      (sum, r) => sum + (parseFloat(r.amount_usd) || 0),
+                      0
+                    );
+                    const remaining = Math.max(0, +(selectedContrib.amount_usd - totalRepaid).toFixed(2));
+                    if (totalRepaid > 0) {
+                      return (
+                        <View style={{marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)'}}>
+                          <Text style={{color: '#34d399', fontSize: 12.5}}>
+                            Devoluciones previas: ${totalRepaid} USD
+                          </Text>
+                          <Text style={{color: '#facc15', fontSize: 13, fontWeight: '700', marginTop: 2}}>
+                            Saldo pendiente por devolver: ${remaining} USD
+                          </Text>
+                        </View>
+                      );
+                    }
+                    return null;
+                  })()}
                 </View>
               )}
 
-              {isBcvOutdated && (
-                <View style={{backgroundColor: 'rgba(239, 68, 68, 0.2)', padding: 10, borderRadius: 8, marginBottom: 15}}>
-                  <Text style={{color: '#ef4444', fontSize: 13, fontWeight: 'bold'}}>⚠️ La tasa BCV ({bcvDate}) podría estar desactualizada.</Text>
-                  <Text style={{color: '#f8fafc', fontSize: 13, marginTop: 5}}>Ingresa la tasa actual a continuación si deseas ajustar el cálculo en Bolívares:</Text>
-                  <TextInput 
-                    style={[styles.input, {marginTop: 10, marginBottom: 0, height: 40}]} 
-                    placeholder="Ej. 45.50" 
-                    placeholderTextColor="#94a3b8" 
-                    keyboardType="numeric" 
-                    value={manualBcvRate} 
-                    onChangeText={setManualBcvRate} 
-                  />
-                </View>
-              )}
+              {(() => {
+                const isCashOriginal = isContribInCashUsd(selectedContrib, selectedLoan);
+                if (isCashOriginal) {
+                  return (
+                    <View style={{backgroundColor: 'rgba(16, 185, 129, 0.15)', borderWidth: 1, borderColor: '#10b981', borderRadius: 8, padding: 12, marginBottom: 15}}>
+                      <Text style={{color: '#34d399', fontSize: 13, fontWeight: 'bold'}}>💵 Devolución en Efectivo USD</Text>
+                      <Text style={{color: '#f8fafc', fontSize: 12.5, marginTop: 4}}>
+                        El aporte original fue en dólares en efectivo. La devolución debe entregarse en dólares en efectivo.
+                      </Text>
+                    </View>
+                  );
+                } else if (isBcvOutdated) {
+                  return (
+                    <View style={{backgroundColor: 'rgba(239, 68, 68, 0.2)', padding: 10, borderRadius: 8, marginBottom: 15}}>
+                      <Text style={{color: '#ef4444', fontSize: 13, fontWeight: 'bold'}}>⚠️ La tasa BCV ({bcvDate}) podría estar desactualizada.</Text>
+                      <Text style={{color: '#f8fafc', fontSize: 13, marginTop: 5}}>Ingresa la tasa actual a continuación si deseas ajustar el cálculo en Bolívares:</Text>
+                      <TextInput 
+                        style={[styles.input, {marginTop: 10, marginBottom: 0, height: 40}]} 
+                        placeholder="Ej. 45.50" 
+                        placeholderTextColor="#94a3b8" 
+                        keyboardType="numeric" 
+                        value={manualBcvRate} 
+                        onChangeText={setManualBcvRate} 
+                      />
+                    </View>
+                  );
+                }
+                return null;
+              })()}
 
               <Text style={styles.label}>Monto a devolver (USD)</Text>
               <TextInput style={styles.input} keyboardType="numeric" value={repayAmount} onChangeText={setRepayAmount} placeholder="Ej. 10" placeholderTextColor="#475569" />
 
               <Text style={styles.label}>¿Cómo transfieres?</Text>
               <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 15}}>
-                {selectedContrib?.funder_payment_methods_json && Object.keys(JSON.parse(selectedContrib.funder_payment_methods_json)).map(method => {
-                  const isSelected = notifyMethod === method;
-                  return (
-                    <TouchableOpacity 
-                      key={method} 
-                      style={[styles.methodChip, isSelected && styles.methodChipSelected]}
-                      onPress={() => setNotifyMethod(method)}
-                    >
-                      <Text style={[styles.methodChipText, isSelected && {color: '#fff'}]}>{method}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                {(() => {
+                  const isCashOriginal = isContribInCashUsd(selectedContrib, selectedLoan);
+                  let methods = [];
+                  if (selectedContrib?.funder_payment_methods_json) {
+                    try {
+                      methods = Object.keys(JSON.parse(selectedContrib.funder_payment_methods_json));
+                    } catch (_) {}
+                  }
+                  const availableRepayMethods = isCashOriginal
+                    ? ['Efectivo USD']
+                    : (methods.filter(m => m === 'Pago Móvil' || m === 'Transferencia Bancaria').length > 0
+                        ? methods.filter(m => m === 'Pago Móvil' || m === 'Transferencia Bancaria')
+                        : ['Pago Móvil', 'Transferencia Bancaria']);
+
+                  return availableRepayMethods.map(method => {
+                    const isSelected = notifyMethod === method;
+                    return (
+                      <TouchableOpacity 
+                        key={method} 
+                        style={[styles.methodChip, isSelected && styles.methodChipSelected]}
+                        onPress={() => setNotifyMethod(method)}
+                      >
+                        <Text style={[styles.methodChipText, isSelected && {color: '#fff'}]}>{method}</Text>
+                      </TouchableOpacity>
+                    );
+                  });
+                })()}
               </View>
 
-              {notifyMethod && selectedContrib?.funder_payment_methods_json ? (
+              {notifyMethod ? (
                 <View style={{backgroundColor: 'rgba(59, 130, 246, 0.1)', padding: 15, borderRadius: 8, marginBottom: 15}}>
                   <Text style={{color: '#60a5fa', fontWeight: 'bold', marginBottom: 10}}>Instrucciones de Pago de {selectedContrib?.funder_name} ({notifyMethod}):</Text>
                   {(() => {
                     try {
-                      const config = JSON.parse(selectedContrib.funder_payment_methods_json)[notifyMethod];
+                      let parsedJson = {};
+                      try {
+                        parsedJson = JSON.parse(selectedContrib?.funder_payment_methods_json || '{}');
+                      } catch (_) {}
+                      const config = parsedJson[notifyMethod] || (notifyMethod === 'Efectivo USD' ? { lugar: 'Entrega acordada en persona' } : null);
                       if (!config) return <Text style={{color: '#94a3b8'}}>No tiene este método bien configurado.</Text>;
+                      if (notifyMethod === 'Efectivo USD' && typeof config === 'object') {
+                        return (
+                          <CashDeliveryCard
+                            data={config}
+                            montoUsd={repayAmount || selectedContrib?.amount_usd}
+                            recipientName={selectedContrib?.funder_name}
+                          />
+                        );
+                      }
+                      if (notifyMethod === 'Transferencia Bancaria' && typeof config === 'object') {
+                        const montoBs = effectiveBcvRate && repayAmount ? (parseFloat(repayAmount) * effectiveBcvRate).toFixed(2) : null;
+                        return (
+                          <BankTransferCard
+                            data={config}
+                            montoBs={montoBs}
+                            recipientName={selectedContrib?.funder_name}
+                            tasaLabel={`Tasa BCV: ${effectiveBcvRate}`}
+                            banks={banks}
+                          />
+                        );
+                      }
                       if (notifyMethod === 'Pago Móvil' && typeof config === 'object') {
                         const getPrefix = (tipo) => {
-                          if (!tipo) return 'V';
-                          if (tipo === 'Persona') return 'V';
-                          if (tipo === 'Comercio') return 'J';
-                          if (tipo === 'Comuna') return 'G';
+                          if (!tipo || tipo === 'Persona' || tipo === 'V') return 'V';
+                          if (tipo === 'Extranjero' || tipo === 'E') return 'E';
+                          if (tipo === 'Comercio' || tipo === 'J') return 'J';
+                          if (tipo === 'Gubernamental' || tipo === 'G') return 'G';
+                          if (tipo === 'Comuna' || tipo === 'C') return 'C';
                           return tipo[0] || 'V';
                         };
                         const docPrefix = getPrefix(config.tipo_doc);
@@ -1894,20 +2063,49 @@ export default function LoansScreen() {
                 </View>
               ) : null}
 
-              <Text style={styles.label}>Referencia (Opcional)</Text>
-              <TextInput style={[styles.input, {marginBottom: 10}]} value={referenceText} onChangeText={setReferenceText} placeholder="Ej. Número de referencia o nota" placeholderTextColor="#475569" />
+              {notifyMethod === 'Efectivo USD' ? (
+                <>
+                  <CashPayrollInput
+                    targetAmount={parseFloat(repayAmount) || selectedContrib?.amount_usd || 0}
+                    payroll={cashPayroll}
+                    onPayrollChange={setCashPayroll}
+                    serials={cashSerials}
+                    onSerialsChange={setCashSerials}
+                    deliveryNote={cashDeliveryNote}
+                    onDeliveryNoteChange={setCashDeliveryNote}
+                  />
 
-              <Text style={styles.label}>Comprobante (Opcional)</Text>
-              <TouchableOpacity style={[styles.input, {alignItems: 'center', backgroundColor: 'rgba(59, 130, 246, 0.1)'}]} onPress={pickImage}>
-                <Text style={{color: '#60a5fa', fontWeight: 'bold'}}>{receiptUri ? "📎 Cambiar Comprobante" : "📎 Adjuntar Comprobante"}</Text>
-              </TouchableOpacity>
-              {receiptUri && (
-                <View style={{ marginBottom: 15 }}>
-                  <Image source={{ uri: receiptUri }} style={{ width: '100%', height: 160, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.3)' }} resizeMode="contain" />
-                  <TouchableOpacity onPress={() => setReceiptUri(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
-                    <Text style={{ color: '#ef4444', fontSize: 13, fontWeight: '600' }}>🗑️ Quitar comprobante</Text>
+                  <Text style={styles.label}>Foto de los billetes o entrega (Opcional)</Text>
+                  <TouchableOpacity style={[styles.input, {alignItems: 'center', backgroundColor: 'rgba(59, 130, 246, 0.1)'}]} onPress={pickImage}>
+                    <Text style={{color: '#60a5fa', fontWeight: 'bold'}}>{receiptUri ? "📷 Cambiar Foto de Billetes" : "📎 Adjuntar Foto de Billetes (Opcional)"}</Text>
                   </TouchableOpacity>
-                </View>
+                  {receiptUri && (
+                    <View style={{ marginBottom: 15 }}>
+                      <Image source={{ uri: receiptUri }} style={{ width: '100%', height: 160, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.3)' }} resizeMode="contain" />
+                      <TouchableOpacity onPress={() => setReceiptUri(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
+                        <Text style={{ color: '#ef4444', fontSize: 13, fontWeight: '600' }}>🗑️ Quitar foto</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Text style={styles.label}>Referencia (Opcional)</Text>
+                  <TextInput style={[styles.input, {marginBottom: 10}]} value={referenceText} onChangeText={setReferenceText} placeholder="Ej. Número de referencia o nota" placeholderTextColor="#475569" />
+
+                  <Text style={styles.label}>Comprobante (Opcional)</Text>
+                  <TouchableOpacity style={[styles.input, {alignItems: 'center', backgroundColor: 'rgba(59, 130, 246, 0.1)'}]} onPress={pickImage}>
+                    <Text style={{color: '#60a5fa', fontWeight: 'bold'}}>{receiptUri ? "📎 Cambiar Comprobante" : "📎 Adjuntar Comprobante"}</Text>
+                  </TouchableOpacity>
+                  {receiptUri && (
+                    <View style={{ marginBottom: 15 }}>
+                      <Image source={{ uri: receiptUri }} style={{ width: '100%', height: 160, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.3)' }} resizeMode="contain" />
+                      <TouchableOpacity onPress={() => setReceiptUri(null)} style={{ marginTop: 8, alignSelf: 'center' }}>
+                        <Text style={{ color: '#ef4444', fontSize: 13, fontWeight: '600' }}>🗑️ Quitar comprobante</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </>
               )}
               
               <View style={styles.modalActions}>
@@ -2009,6 +2207,58 @@ export default function LoansScreen() {
         </View>
       </Modal>
 
+      {/* Modal Rechazar Pago o Devolución */}
+      <Modal visible={showRejectModal} animationType="slide" transparent={true} onRequestClose={() => setShowRejectModal(false)}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+              <Text style={[styles.modalTitle, { color: '#f87171' }]}>✕ {rejectType === 'contribution' ? 'Rechazar Pago de Aporte' : 'Rechazar Devolución'}</Text>
+              <Text style={styles.modalSubtitle}>
+                {rejectType === 'contribution'
+                  ? `Indica al aportante el motivo por el cual no se acredita este pago de $${rejectTarget?.amount_usd} USD. El aporte volverá a estado prometido para que el socio pueda corregirlo.`
+                  : `Indica al prestatario el motivo por el cual no se acredita esta devolución de $${rejectTarget?.amount_usd} USD para que pueda verificar sus datos y reenviarla.`}
+              </Text>
+
+              <Text style={styles.inputLabel}>Motivo del Rechazo *</Text>
+              <TextInput
+                style={[styles.input, { height: 90, textAlignVertical: 'top' }]}
+                value={rejectReason}
+                onChangeText={setRejectReason}
+                placeholder="Ej: No aparece en cuenta bancaria, monto incompleto, comprobante ilegible..."
+                placeholderTextColor="#64748b"
+                multiline
+              />
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={styles.modalCancel}
+                  onPress={() => {
+                    setShowRejectModal(false);
+                    setRejectTarget(null);
+                    setRejectReason('');
+                  }}
+                  disabled={rejecting}
+                >
+                  <Text style={styles.modalCancelText}>Cancelar</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.modalSubmit, { backgroundColor: '#ef4444' }]}
+                  onPress={handleConfirmReject}
+                  disabled={rejecting}
+                >
+                  {rejecting ? (
+                    <ActivityIndicator color="#fff" size="small" />
+                  ) : (
+                    <Text style={styles.modalSubmitText}>Rechazar</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
     </View>
   );
 }
@@ -2103,6 +2353,18 @@ const styles = StyleSheet.create({
   motiveText: { color: '#94a3b8', fontSize: 14, marginBottom: 10 },
   dateText: { color: '#8b5cf6', fontSize: 13, fontWeight: 'bold', marginBottom: 5 },
   methodsText: { color: '#cbd5e1', fontSize: 12, marginBottom: 10, fontStyle: 'italic' },
+  acceptedMethodsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 8,
+  },
+  acceptedMethodsLabel: {
+    color: '#94a3b8',
+    fontSize: 12,
+    fontWeight: '600',
+  },
   progressContainer: { backgroundColor: 'rgba(0,0,0,0.2)', padding: 10, borderRadius: 8, marginBottom: 10 },
   progressText: { color: '#cbd5e1', fontSize: 13, marginBottom: 2 },
   contribsList: { marginTop: 12, gap: 8 },
@@ -2159,6 +2421,38 @@ const styles = StyleSheet.create({
   contribMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   contribMetaIcon: { fontSize: 12, width: 16 },
   contribMetaText: { color: '#94a3b8', fontSize: 12 },
+  methodBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginVertical: 2,
+  },
+  methodBadgeIcon: {
+    fontSize: 13,
+  },
+  methodBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  remainingRepayBox: {
+    backgroundColor: 'rgba(250, 204, 21, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(250, 204, 21, 0.25)',
+    borderRadius: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    marginTop: 8,
+    marginBottom: 2,
+  },
+  remainingRepayText: {
+    fontSize: 12.5,
+    color: '#cbd5e1',
+  },
   contribActions: {
     flexDirection: 'row',
     gap: 8,

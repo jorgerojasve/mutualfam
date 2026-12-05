@@ -57,7 +57,7 @@ export const compareVersions = (v1, v2) => {
 export const checkForAppUpdate = async () => {
   const currentVersion = getCurrentAppVersion();
   try {
-    const response = await axios.get(`${baseURL}/config/version`, { timeout: 5000 });
+    const response = await axios.get(`${baseURL}/config/version`, { timeout: 15000 });
     const data = response.data || {};
 
     if (data.app_phase || typeof data.is_beta === 'boolean') {
@@ -68,6 +68,18 @@ export const checkForAppUpdate = async () => {
     const minVersion = data.min_version || '1.0.0';
     const downloadUrl = data.download_url || `${baseURL}/config/latest-apk`;
     const releaseNotes = data.release_notes || '';
+
+    // Si el servidor reporta error explícito o devolvió un fallback inferior a la versión instalada,
+    // significa que no pudo consultar los releases reales de GitHub. No engañar diciendo "Estás al día".
+    const isOutdatedFallback = compareVersions(latestVersion, currentVersion) < 0;
+    if (data.error || isOutdatedFallback) {
+      return {
+        hasUpdate: false,
+        isMandatory: false,
+        currentVersion,
+        error: data.error || 'No se pudo obtener la versión más reciente del servidor.',
+      };
+    }
 
     // Hay actualización si la última versión es estrictamente mayor a la instalada
     const hasUpdate = compareVersions(currentVersion, latestVersion) < 0;
@@ -85,6 +97,8 @@ export const checkForAppUpdate = async () => {
       downloadUrl,
       isBeta: data.is_beta,
       appPhase: data.app_phase,
+      isCompiling: Boolean(data.is_compiling),
+      pendingVersion: data.pending_version || null,
     };
   } catch (error) {
     console.warn('[appUpdates] No se pudo verificar la actualización:', error?.message || error);

@@ -1,0 +1,110 @@
+Propuesta de ingreso incluye enlace antes de aprobación, no debería generarse este enlace hasta que se apruebe el ingreso.
+- Estado: CORREGIDO
+- Causa: En `admission_service.py`, `propose_member_admission` creaba inmediatamente un registro `OrganizationInvite` con vigencia de 15 días y colocaba el token en `extra_fields` de la propuesta, permitiendo que la app móvil mostrara el código y los botones de compartir por WhatsApp mientras la propuesta aún estaba en período de debate o votación.
+- Solución:
+  1. En `admission_service.py`: Se extrajo la generación del enlace a la función `generate_invite_for_approved_proposal()`. Ahora, si la mutual cuenta con 2 o más miembros, la propuesta se crea en estado `DEBATE` sin generar ningún registro de invitación ni asignar `invite_token`.
+  2. En `service.py` y `gobernanza.py` (`cerrar_propuesta`): Cuando la asamblea concluye la votación y la propuesta resulta aprobada (`ProposalStatus.APPROVED`), se dispara la generación del `OrganizationInvite` y se incorporan las claves `invite_token`, `invite_code_formatted` y `expires_at` a `extra_fields`.
+  3. En `gobernanza.py` (`_serialize_proposal`): Se blindó la respuesta para que `invite_token` y `invite_code_formatted` solo se serialicen si `proposal.status == ProposalStatus.APPROVED`. Si la propuesta está en debate o votación, estos campos retornan `null`.
+  4. En `AssemblyScreen.js`: Tanto la tarjeta de propuesta como el modal de detalle y el diálogo posterior a la creación muestran el estado informativo *"⚖️ En proceso de asamblea (El enlace se generará una vez aprobado)"*. La caja del código y el botón de WhatsApp únicamente se despliegan cuando la propuesta tiene estado aprobado.
+
+Cuando solo hay un miembro la propuesta de ingreso no requiere votación. Se aprueba inmediatamente.
+- Estado: CORREGIDO
+- Causa: Al fundar una mutual, el único miembro debía esperar el período reglamentario de 4 días de debate y 3 días de votación para admitir al primer familiar, lo que bloqueaba el crecimiento inicial de la mutual.
+- Solución:
+  1. En `admission_service.py` (`propose_member_admission`): Se evalúa el recuento de miembros activos de la mutual (`active_members_count <= 1`).
+  2. Si solo existe un miembro (el fundador):
+     - La propuesta se crea directamente con estado `ProposalStatus.APPROVED`.
+     - Se fijan `voting_starts_at` y `voting_ends_at` en la fecha actual (sin período de espera).
+     - Se registra automáticamente el voto afirmativo del fundador (`vote_value = 1.0`).
+     - Se genera de inmediato el enlace/código de invitación oficial (`generate_invite_for_approved_proposal`).
+     - Si el candidato ya poseía cuenta registrada, se activa su membresía de forma directa.
+  3. En `AssemblyScreen.js`: Al recibir la respuesta con `status === 'approved'`, el modal de confirmación felicita al fundador: *"¡Ingreso Aprobado Inmediatamente! Al ser el único miembro activo de la mutual, el ingreso no requiere votación en asamblea. Ya puedes compartir la invitación."* y ofrece inmediatamente el botón de WhatsApp y copiado de código.
+
+El debate no incluye foro, algo que se había planteado inicialmente en el framework civicore. Revisa civiccore/backend/civiccore/modules/governance, desarrollo/diseno/plan_macro_ejecucion.md , desarrollo/prompt1 , desarrollo/prompt_foro
+- Estado: IMPLEMENTADO Y DOCUMENTADO
+- Causa:
+  1. En `mutualfam`, el router `gobernanza.py` no exponía los endpoints de comentarios y deliberación presentes en el módulo base `civiccore/modules/governance`.
+  2. En `AssemblyScreen.js`, el período de debate mostraba únicamente un recuadro estático *"En período de debate: Los miembros están deliberando..."* sin un hilo interactivo de discusión.
+- Solución Técnica Implementada:
+  1. En `civiccore/backend/civiccore/modules/governance/models.py`: Se extendió el modelo `Comment` para soportar posturas deliberativas (`stance`: 'favor', 'contra', 'duda', 'opinión') y adjuntos multimedia (`attachment_url`, `attachment_type`).
+  2. En `gobernanza.py` (Backend): Se implementaron los endpoints:
+     - `GET /gobernanza/propuestas/{id}/comentarios`: Obtiene la lista ordenada de argumentos, autor (nombre real o anónimo), postura, fecha y adjuntos.
+     - `POST /gobernanza/propuestas/{id}/comentarios`: Valida que el autor sea miembro activo y emite el evento en tiempo real `PROPUESTA_COMENTADA`.
+  3. En `client.js` y `AssemblyScreen.js` (Frontend):
+     - Se integró el componente interactivo **"💬 Foro de Debate de la Asamblea"** en el detalle de la propuesta.
+     - Permite seleccionar postura rápida (`[👍 A favor] [👎 En contra] [🤔 Con dudas] [💬 Opinión]`), redactar argumentos en texto libre y adjuntar fotos/comprobantes desde la galería mediante `expo-image-picker`.
+     - Se sincroniza en tiempo real vía WebSocket al recibirse nuevos comentarios de otros familiares.
+- Análisis de Evolución a Medios Ricos (basado en `prompt_foro`):
+  - *Contexto de usuario popular*: Los miembros de familias populares a menudo prefieren notas de voz o fotos a redactar textos largos.
+  - *Fase 1 (Actual)*: Soporte de texto + posturas rápidas de un toque + fotos/imágenes (`expo-image-picker` y subida existente en `/loans/upload`).
+  - *Fase 2 (Próxima)*: Integración de notas de voz cortas (grabación de audio nativo mediante `expo-av`, generando `.m4a` subido al backend y reproducido con una barra compacta tipo WhatsApp) y bocetos a mano alzada (`react-native-signature-canvas` o similar para diagramas familiares rápidos).
+
+Tiempos de debate y votación en QA (1 día cada uno) vs Producción (plazos reglamentarios extendidos).
+- Estado: IMPLEMENTADO Y VERIFICADO
+- Contexto: En QA se requiere iterar rápidamente para validar el ciclo de vida completo de las propuestas (admisión y expulsión) sin demoras de varios días.
+- Regla por Entorno:
+  - QA (`CIVICCORE_ENV=sandbox` / `FLY_APP_NAME=*qa*` / `isQA=true`):
+    - Admisión: 1 día de debate + 1 día de votación.
+    - Expulsión: 1 día de debate y defensa + 1 día de votación.
+    - Referendos generales: 1 día de votación.
+  - Producción (`isQA=false`):
+    - Admisión: 4 días de debate + 3 días de votación.
+    - Expulsión: 10 días de debate y defensa obligatoria + 4 días de votación (75% supermayoría).
+    - Referendos generales: 7 días de votación.
+- Implementación:
+  1. `civiccore/core/config.py`: Función `is_qa_environment()` para detección centralizada.
+  2. `civiccore/modules/governance/service.py`: En `create_proposal`, si `is_qa` es True, usa claves de configuración o defaults `QA_DIAS_DEBATE=1` y `QA_DIAS_VOTACION=1`. En `_enrich_proposal`, auto-acelera propuestas antiguas en QA si ya transcurrieron 24 horas.
+  3. `mutualfam/routers/gobernanza.py`: Notificaciones push adaptan la redacción dinámica: "1 día para debatir" en QA vs "4 días / 10 días" en Producción.
+  4. `AssemblyScreen.js`: Banners informativos y modales de confirmación ajustan el texto según `theme.isQA`.
+
+Desatasco de Votaciones Asamblearias (Opción 3: Cierre Anticipado por Unanimidad del Censo + Cierre por Vencimiento de Plazo).
+- Estado: IMPLEMENTADO Y VERIFICADO
+- Problema Detectado:
+  1. Propuestas en fase de votación (ej. admisión de familiar) quedaban "atascadas" indefinidamente aún cuando el 100% de los miembros activos ya habían votado a favor (ej. 2 de 2 votos SÍ).
+  2. No se computaba ni aprobaba la propuesta de manera automática al vencer el plazo reglamentario (`voting_ends_at`).
+  3. No se mostraba temporizador regresivo visual ni se informaba con precisión cuánto tiempo restaba para votar.
+  4. La función `handleCerrarPropuesta` en la app móvil estaba huérfana (sin botón en la interfaz).
+  5. El enlace y código de invitación para el nuevo ingreso permanecían bloqueados al no transicionar la propuesta a estado `approved`.
+- Solución Implementada (Opción 3):
+  1. Backend (`service.py` - `check_and_auto_close_proposal`):
+     - Unanimidad del Censo (Cierre Anticipado): Si el 100% de los miembros activos de la mutual ya votaron SÍ (`yes_count >= total_active_members`), la propuesta se cierra y aprueba inmediatamente sin requerir agotar el plazo restante, ya que existe consenso pleno y certeza matemática absoluta.
+     - Cierre por Conclusión del Censo: Si la totalidad de los miembros activos ya emitieron su voto (`total_casted >= total_active_members`), la asamblea se da por concluida y se computa el resultado oficial.
+     - Vencimiento de Plazo: Si `now >= voting_ends_at`, se evalúa y resuelve automáticamente la propuesta al consultarla (`_enrich_proposal`) o al registrar un voto.
+  2. Router (`gobernanza.py`):
+     - `votar_propuesta`: Al emitirse un voto, evalúa si se alcanzó la resolución anticipada. Si la propuesta se resuelve, envía inmediatamente las notificaciones a los miembros y el evento WebSocket `PROPUESTA_RESUELTA`, retornando el estado final y el token de invitación.
+     - `dispatch_proposal_resolution_notifications`: Despachador idempotente protegido contra notificaciones duplicadas (`resolution_notified`).
+     - `cerrar_propuesta`: Endpoint manual ahora completamente seguro e idempotente.
+  3. Frontend Móvil (`AssemblyScreen.js`):
+     - Formateador dinámico de tiempo (`formatRemainingTime`): Desglosa días, horas y minutos con precisión, indicando claramente si el plazo está en curso o concluido.
+     - `phaseAlert` y tarjeta de propuesta: Reflejan el tiempo restante exacto de debate o votación, y notifican si la propuesta fue aprobada por consenso o está lista para computar.
+     - Botón "⚖️ Computar y Concluir Votación": Expuesto en el detalle de la propuesta durante la fase de votación, permitiendo computar el resultado oficial bajo demanda.
+     - Alerta celebratoria de aprobación inmediata tras el último voto afirmativo unánime.
+
+Inhabilitación de la Asamblea durante el Período de Gracia de Creación de Mutual (v1.1.38).
+- Estado: IMPLEMENTADO Y VERIFICADO
+- Objetivo:
+  Inhabilitar la asamblea familiar (creación de propuestas, debate, votación y deliberación) mientras la mutual se encuentre en su período de gracia de creación (primeras 24 horas tras la creación de la mutual, `grace_period_ends_at` activo).
+- Solución Implementada:
+  1. Backend (`civiccore/apps/mutualfam/routers/gobernanza.py`):
+     - Bloqueo en `proponer_ingreso`: Retorna HTTP 400 informando que la asamblea está inhabilitada durante el período de gracia de 24 horas y que el fundador debe invitar directamente a sus familiares sin pasar por asamblea. Soporta header `X-Bypass-Grace-Period` para tests automatizados.
+     - Bloqueo en `votar_propuesta` y `cerrar_propuesta`: Retorna HTTP 400 si el período de gracia está activo.
+     - Se mantiene 100% intacta toda la lógica y endpoints de expulsión.
+  2. Frontend Móvil (`InviteMembersScreen.js`):
+     - Botón de sub-pestaña `🏛️ Asamblea`: Muestra indicador visual de bloqueo (`🏛️ Asamblea 🔒`) y opacidad reducida mientras dure el período de gracia (`canInvite`).
+     - Al pulsar `🏛️ Asamblea` durante el período de gracia: Muestra alerta modal interactiva explicando el motivo y ofreciendo botón directo *"Invitar Familiares"*.
+     - Renderizado de tarjeta de bloqueo (`graceLockedCard`): Si se visualiza la vista de asamblea durante el período de gracia, presenta tarjeta informativa con candado, contador regresivo en tiempo real y botón *"👥 Ir a Miembros e Invitar"*.
+  3. Frontend Móvil (`AssemblyScreen.js`):
+     - Bloqueo a nivel de pantalla con temporizador en tiempo real (`graceTimeLeft`) y tarjeta `graceLockedCard` mientras `activeOrg.grace_period_ends_at` esté vigente.
+
+Homologación de Opciones para Adjuntar Foto en Foro de Asamblea (v1.1.41).
+- Estado: IMPLEMENTADO Y VERIFICADO
+- Objetivo:
+  Homologar la acción de adjuntar fotos en el foro de debate de la Asamblea con el estándar del selector de comprobantes utilizado en Fondos y Préstamos.
+- Solución Implementada (`AssemblyScreen.js`):
+  1. Se actualizó el diálogo de opciones `handlePickCommentImage` homologándolo al formato estándar:
+     - `✂️ Galería (Recortar)`: Abre la galería permitiendo recortar la imagen antes de enviarla.
+     - `🖼️ Galería (Original)`: Permite subir la foto completa en su resolución original.
+     - `📷 Tomar Foto`: Solicita permisos de cámara mediante `requestCameraPermissionsAsync` y abre la cámara nativa (`launchCameraAsync`).
+     - `Cancelar`: Cierra el diálogo sin cambios.
+
+

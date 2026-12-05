@@ -22,10 +22,18 @@ const request = async (endpoint, options = {}) => {
     headers['Content-Type'] = 'application/json';
   }
 
-  const response = await fetch(`${baseURL}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  let response;
+  try {
+    response = await fetch(`${baseURL}${endpoint}`, {
+      ...options,
+      headers,
+    });
+  } catch (netErr) {
+    const errorMsg = netErr?.message === 'Failed to fetch'
+      ? 'No se pudo conectar con el servidor. Por favor verifica tu conexión o intenta nuevamente en unos segundos.'
+      : (netErr?.message || 'Error de conexión con el servidor');
+    throw new Error(errorMsg);
+  }
 
   let rawText = '';
   try {
@@ -57,6 +65,27 @@ const request = async (endpoint, options = {}) => {
       } else if (rawText) {
         message = `Error del servidor (${response.status}): ${rawText.slice(0, 150)}`;
       }
+
+      // Interceptor de Membresía Revocada / Expulsión (HTTP 403)
+      if (response.status === 403 && (
+        message.toLowerCase().includes('revocada') ||
+        message.toLowerCase().includes('expulsad') ||
+        message.toLowerCase().includes('no perteneces a esta mutual')
+      )) {
+        try {
+          await storage.removeItem('active_org_id');
+          await storage.removeItem('organizationId');
+          await storage.removeItem('cached_active_org');
+          if (orgId) {
+            await storage.removeItem(`cached_members_${orgId}`);
+            await storage.removeItem(`cached_asambleas_${orgId}`);
+          }
+          if (typeof window !== 'undefined' && window.location && !window.location.pathname.includes('/select-mutual') && !window.location.pathname.includes('/login')) {
+            window.location.href = '/select-mutual';
+          }
+        } catch (_) {}
+      }
+
       throw new Error(message);
     }
     return data;
@@ -111,9 +140,22 @@ export const authApi = {
 export const membershipApi = {
   stats: () => request('/membership/stats'),
   getMembers: () => request('/membership/members'),
+  canCreateOrganization: () => request('/membership/organizations/can-create'),
   createOrganization: (data) => request('/membership/organizations/create', { method: 'POST', body: JSON.stringify(data) }),
-  joinOrganization: (token) => request('/membership/organizations/join', { method: 'POST', body: JSON.stringify({ token }) }),
+  joinOrganization: (token) => {
+    let cleanToken = (token || '').toString().trim();
+    if (cleanToken.includes('token=')) {
+      cleanToken = cleanToken.split('token=')[1].split('&')[0];
+    } else if (cleanToken.includes('join/')) {
+      cleanToken = cleanToken.split('join/')[1].split('?')[0];
+    }
+    const compact = cleanToken.replace(/[\s-]/g, '').toUpperCase();
+    const tokenToSend = compact.length === 8 ? compact : cleanToken;
+    return request('/membership/organizations/join', { method: 'POST', body: JSON.stringify({ token: tokenToSend }) });
+  },
   getInvite: (token) => request(`/membership/invites/${encodeURIComponent(token)}`),
+  solicitarRetiro: (orgId) => request(`/membership/organizations/${orgId}/withdrawal/request`, { method: 'POST' }),
+  consultarSolvencia: (orgId) => request(`/membership/organizations/${orgId}/solvencia`),
   solicitarBaja: () => request('/membership/withdrawal/request', { method: 'POST' }),
   cancelarBaja: () => request('/membership/withdrawal/cancel', { method: 'POST' }),
   estadoBaja: () => request('/membership/withdrawal/status'),
@@ -149,7 +191,14 @@ export const loansApi = {
     return request('/upload/', { method: 'POST', body: formData });
   },
   getPaymentMethods: () => request('/config/payment_methods'),
-  savePaymentMethods: (data) => request('/config/payment_methods', { method: 'POST', body: JSON.stringify(data) })
+  savePaymentMethods: (data) => request('/config/payment_methods', { method: 'POST', body: JSON.stringify(data) }),
+  updatePaymentMethods: (data) => {
+    const payload = typeof data === 'string'
+      ? { payment_methods_json: data }
+      : (data && data.payment_methods_json !== undefined ? data : { payment_methods_json: JSON.stringify(data || {}) });
+    return request('/config/payment_methods', { method: 'POST', body: JSON.stringify(payload) });
+  },
+  getBanks: () => request('/config/banks')
 };
 
 // ─────────────────────────────────────────────
@@ -161,6 +210,57 @@ export const fundsApi = {
   createFund: (data) => request('/funds/', { method: 'POST', body: JSON.stringify(data) }),
   contribute: (fundId, data) => request(`/funds/${fundId}/contribute`, { method: 'POST', body: JSON.stringify(data) })
 };
+
+// ─────────────────────────────────────────────
+// Módulo: Colectas Solidarias ("Vacas")
+// ─────────────────────────────────────────────
+
+export const colectasApi = {
+  getColectas: (estado = null) => request(estado ? `/colectas/?estado=${encodeURIComponent(estado)}` : '/colectas/'),
+  getColecta: (id) => request(`/colectas/${id}`),
+  getRates: (tasaFija = null) => request(tasaFija ? `/colectas/tasas?tasa_fija=${encodeURIComponent(tasaFija)}` : '/colectas/tasas'),
+  createColecta: (data) => request('/colectas/', { method: 'POST', body: JSON.stringify(data) }),
+  pledgeCommitment: (colectaId, payloadOrAmount, currency = 'USD') => {
+    const body = typeof payloadOrAmount === 'object' && payloadOrAmount !== null
+      ? payloadOrAmount
+      : currency === 'VES'
+        ? { monto_ves: Number(payloadOrAmount), currency: 'VES' }
+        : { monto_usd: Number(payloadOrAmount), currency: 'USD' };
+    return request(`/colectas/${colectaId}/compromisos`, { method: 'POST', body: JSON.stringify(body) });
+  },
+  cancelCommitment: (colectaId, compromisoId) => request(`/colectas/${colectaId}/compromisos/${compromisoId}`, { method: 'DELETE' }),
+  triggerPaymentNotifications: (colectaId) => request(`/colectas/${colectaId}/notificar-cobro`, { method: 'POST' }),
+  recordarPendientes: (colectaId) => request(`/colectas/${colectaId}/recordar-pendientes`, { method: 'POST' }),
+  confirmPayment: (colectaId, compromisoId, data) => request(`/colectas/${colectaId}/compromisos/${compromisoId}/confirmar-pago`, { method: 'POST', body: JSON.stringify(data) }),
+  validatePayment: (colectaId, compromisoId) => request(`/colectas/${colectaId}/compromisos/${compromisoId}/validar-pago`, { method: 'POST' }),
+  rejectPayment: (colectaId, compromisoId, data) => request(`/colectas/${colectaId}/compromisos/${compromisoId}/rechazar-pago`, { method: 'POST', body: JSON.stringify(data) }),
+  validateExpense: (colectaId, data) => request(`/colectas/${colectaId}/validar-gasto`, { method: 'POST', body: JSON.stringify(data) }),
+  cancelColecta: (colectaId) => request(`/colectas/${colectaId}/cancelar`, { method: 'PATCH' }),
+};
+
+// ─────────────────────────────────────────────
+// Módulo: Asambleas Familiares (Gobernanza)
+// ─────────────────────────────────────────────
+
+export const asambleasApi = {
+  getPropuestas: () => request('/gobernanza/propuestas'),
+  getThrottleStatus: () => request('/gobernanza/throttle-status'),
+  getPropuesta: (id) => request(`/gobernanza/propuestas/${id}`),
+  proponerIngreso: (data) => request('/gobernanza/proponer-ingreso', { method: 'POST', body: JSON.stringify(data) }),
+  proponerExpulsion: (data) => request('/gobernanza/proponer-expulsion', { method: 'POST', body: JSON.stringify(data) }),
+  votar: (id, voto) => request(`/gobernanza/propuestas/${id}/votar`, { method: 'POST', body: JSON.stringify({ voto }) }),
+  publicarDefensa: (id, defense_text) => request(`/gobernanza/propuestas/${id}/defensa`, { method: 'POST', body: JSON.stringify({ defense_text }) }),
+  cerrarPropuesta: (id) => request(`/gobernanza/propuestas/${id}/cerrar`, { method: 'POST' }),
+  cancelarIngreso: (id) => request(`/gobernanza/propuestas/${id}/cancelar-ingreso`, { method: 'POST' }),
+  getCandidatosDisponibles: (search = '') => request(search ? `/gobernanza/candidatos-disponibles?q=${encodeURIComponent(search)}` : '/gobernanza/candidatos-disponibles'),
+  getMiembrosExpulsables: () => request('/gobernanza/miembros-expulsables'),
+  getComentarios: (id) => request(`/gobernanza/propuestas/${id}/comentarios`),
+  agregarComentario: (id, payload) => request(`/gobernanza/propuestas/${id}/comentarios`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  }),
+};
+
 
 // ─────────────────────────────────────────────
 // Módulo: Fusión

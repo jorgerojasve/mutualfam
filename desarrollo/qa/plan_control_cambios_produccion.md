@@ -182,9 +182,14 @@ Ejecutar inmediatamente después de que el backend y web estén en línea:
 Si ocurre una falla crítica no subsanable en los primeros 30 minutos:
 
 ### Procedimiento de Rollback:
-1. **Restauración de Base de Datos:**
+1. **Restauración Automatizada de Base de Datos:**
+   Se utiliza el script especializado con verificación de integridad SQLite (`PRAGMA integrity_check`) y reemplazo atómico:
    ```bash
-   flyctl ssh sftp put ./backups/mutualfam-backend_latest.db /app/data/mutualfam.db -a mutualfam-backend
+   # En producción (solicitará confirmación de seguridad explícita)
+   ./scripts/restore_db.sh --env=prod
+   
+   # O especificando un respaldo histórico exacto:
+   ./scripts/restore_db.sh --env=prod --file=./backups/mutualfam-backend_YYYYMMDD_HHMMSS.db
    ```
 2. **Reversión de Imagen / Release en Fly.io:**
    ```bash
@@ -200,6 +205,26 @@ Si ocurre una falla crítica no subsanable en los primeros 30 minutos:
    ```
 4. **Notificación de Contingencia:**
    Informar al grupo familiar que se mantiene temporalmente la versión anterior mientras se evalúa el incidente.
+
+---
+
+## 7.1. Garantía de Preservación de Estado en QA durante Pruebas Automatizadas
+
+Para evitar que las suites de pruebas automatizadas E2E borren los datos de usuarios reales o miembros evaluadores que interactúan en el entorno de QA:
+
+1. **Snapshot Atómico Previo Automático:**
+   Al invocar `./scripts/run_qa_tests.sh` o `node scripts/qa_test_suite.mjs`, el sistema ejecuta automáticamente:
+   - Respaldo local de contingencia en `./backups/mutualfam-qa-backend_latest.db` vía SFTP.
+   - Snapshot en caliente en el servidor a través de `POST /api/v1/sandbox/snapshot` (usando el API nativo `sqlite3.backup`).
+2. **Restitución Obligatoria Post-Pruebas (Garantizada por Bloque `finally` y Señales OS):**
+   - Tanto si las pruebas **superan**, **fallan** o son **interrumpidas con Ctrl+C (SIGINT / SIGTERM)**, el runner ejecuta de inmediato `POST /api/v1/sandbox/restore`.
+   - La base de datos es restituida a su estado original previo en menos de 100 ms, manteniendo las cuentas reales, contraseñas, propuestas y datos de pago 100% operativos.
+   - Si se desea deliberadamente inspeccionar el estado posterior a las pruebas sin restaurar, se debe pasar explícitamente el modificador `--keep-state`.
+3. **Restauración Manual de Emergencia en QA:**
+   Si por cualquier razón se requiere forzar la restauración del último estado auténtico en QA:
+   ```bash
+   ./scripts/restore_db.sh --env=qa
+   ```
 
 ---
 
@@ -262,3 +287,85 @@ Para mantener 100% la privacidad familiar y la ligereza del sistema:
   - **No registra:** direcciones IP, identificadores de usuario, montos de dinero ni nombres.
   - Genera automáticamente un mapa de calor (*heatmap*) para consultar: *"En MutualFam el pico de uso ocurre entre las 11:00 AM y 2:00 PM y de 7:00 PM a 9:30 PM; la ventana óptima de menor uso es entre 11:30 PM y 6:00 AM"*.
 - **Transparencia:** Basta con incluir una breve línea en los términos de servicio/pantalla de ajustes indicando: *"MutualFam recopila métricas operativas anónimas de rendimiento para optimizar las ventanas de actualización del servicio"*.
+
+---
+
+## 11. Registro de Despliegue QA v1.0.36-qa (01/11/2026)
+
+- **Versión:** `v1.0.36-qa` (versionCode: `10036`)
+- **Objetivo:** Lanzamiento en QA de las funcionalidades de Colectas Solidarias ("Vacas" Familiares) y Gobernanza/Asambleas, integradas y homologadas con soporte iPhone (Web/PWA) y caché offline.
+- **Certificación Automatizada:** Suite de pruebas QA ejecutada con 45/45 pruebas superadas (100% éxito).
+- **Canales de Distribución:**
+  - GitHub Releases: `Mutual Familiar (QA) v1.0.36`
+  - Descarga directa en web: `https://mutualfam-qa.vercel.app/download` vía `/config/latest-apk`
+  - Firebase App Distribution: `Mutual Familiar (QA)` grupo `testers`
+
+---
+
+## 12. Registro de Homologación y Despliegue QA v1.0.37-qa (01/11/2026)
+
+- **Versión:** `v1.0.37-qa` (versionCode: `10037`)
+- **Objetivo:** Incorporación de la modalidad bimoneda (USD / VES) en Colectas Solidarias ("Vacas"), homologando la arquitectura y experiencia de usuario existente en el módulo de Préstamos.
+- **Alcance de Cambios:**
+  - **Backend (`FastAPI`):**
+    - Modelo `Colecta`: Campos `monto_meta_ves` y `moneda_origen`.
+    - Auto-migración idempotente en `colectas_migration.py` para sincronizar columnas en bases de datos SQLite/PostgreSQL activas.
+    - `POST /colectas/`: Acepta `currency: "USD" | "VES"`, calculando el contravalor automático a la tasa acordada (`bcv`, `usdt`, `euro`, `paralelo` o `fija`).
+    - `POST /colectas/{id}/compromisos`: Acepta `currency: "USD" | "VES"` y `monto_ves` / `monto_usd`.
+    - `_serialize_colecta`: Incluye `monto_recaudado_bs` y `moneda_origen`.
+  - **SDK CivicCore (`@civiccore/sdk`):**
+    - `pledgeCommitment`: Soporte para montos bimoneda numéricos y payloads `{ monto_usd, monto_ves, currency }`.
+  - **Web (`mutualfam-web`):**
+    - Selector interactivo `[ $ USD | Bs. VES ]` en modal de propuesta de colecta y en modal de aportes.
+    - Tarjeta de contravalor dinámico en tiempo real según la tasa seleccionada.
+    - Visualización bimoneda dual en tarjetas de colectas (`$ USD` • `Bs. VES`) con estándar de puntuación venezolano.
+  - **Mobile (`mutualfam-mobile`):**
+    - Implementación de selector `[ $ USD | Bs. VES ]` con feedback táctil y estilos nativos homologados con `LoansScreen.js`.
+    - Conversión bidireccional y tarjetas de contravalor dinámico.
+    - Validación 100% limpia de sintaxis y bundle Babel React Native.
+  - **Certificación Automatizada:**
+    - Suite de pruebas E2E ampliada con pruebas de creación de colectas y promesas en moneda VES.
+
+
+
+
+---
+
+## 13. Plan de Pase a Producción: Release Mayor `v1.0.35` ➔ `v1.1.85` (05/12/2026)
+
+> **Versión Origen (Producción Actual):** `v1.0.35` (`commit 5c2e31fb`)  
+> **Versión Destino (Candidata Certificada):** `v1.1.85` (`versionCode: 10185`)  
+> **Certificación Automatizada E2E en QA:** **51 / 51 pruebas superadas (100.0%)** con snapshot y restitución automática.
+
+### 13.1. Alcance Consolidado del Release (`v1.0.35` ➔ `v1.1.85`)
+
+| Módulo / Área | Mejoras Incorporadas |
+|---|---|
+| **🐮 Colectas Solidarias ("Vacas")** | • Nuevo módulo integral de colectas familiares con meta en USD o Bs. VES (`BCV`, `Euro BCV`, `USDT`, `Fija`).<br>• Compromisos voluntarios (simples o adicionales), notificación con comprobante, validación/rechazo por el gestor, rendición de cuentas con factura, devoluciones por fuerza mayor e Historial. |
+| **🏛️ Asamblea Familiar y Gobernanza** | • Propuestas de **Admisión** (supermayoría ≥75% del censo y derecho a veto) y **Expulsión** (blindaje anti-ausencias con quórum ≥75% y supermayoría ≥75%).<br>• Foro de debate en tiempo real con posturas, menciones `@` e imágenes.<br>• Bloqueo automático de acceso a mutuales revocadas y protección anti-spam de propuestas. |
+| **💵 Préstamos y Métodos de Pago** | • Soporte de **Efectivo USD** con nómina de billetes, seriales y correspondencia de moneda en devoluciones.<br>• Tarjetas bancarias con copiado rápido (*«Copiar todo para el banco»*), opción para **eliminar métodos de pago (`🗑️`)** y rechazo justificado de pagos/devoluciones.<br>• Blindaje de transición a Historial (solo tras validar devolución) y auto-verificación tras 7 días de inacción.<br>• Respaldo y restauración automática de comprobantes vía Telegram. |
+| **📱 Experiencia Android, iOS y Web** | • Sincronización en vivo por **WebSockets** en préstamos, colectas y asambleas.<br>• Homologación visual 100% entre Android e iOS/Web y **auto-detección/recarga automática** de nuevas versiones en Web/PWA.<br>• Selector `[V | E]` numérico en registro, ajuste de teclado en pantallas móviles y validación preventiva de límites antes de llenar formularios. |
+| **🛡️ Base de Datos y Migraciones** | • Creación automática de nuevas tablas (`colectas`, `compromisos_colecta`, `proposal_rate_limits`) y auto-migración idempotente (`ALTER TABLE ADD COLUMN`) de todas las columnas nuevas en `loan_contributions`, `fund_contributions`, `loan_repayments` y `comments`. |
+
+### 13.2. Mensajes de WhatsApp para el Grupo Familiar (`v1.1.85`)
+
+#### A) Aviso Previo Breve (Antes del Despliegue):
+> *"¡Hola familia! 🌟 En unos minutos realizaremos una actualización importante de **Mutual Familiar** para activar las nuevas funciones de **Colectas ("Vacas")** y **Asamblea Familiar**, además de varias mejoras de comodidad y seguridad. La app tendrá una breve pausa de unos 5 minutos; les aviso apenas esté lista para actualizar."*
+
+#### B) Mensaje de Lanzamiento y Resumen de Mejoras (`v1.1.85`):
+> *"¡Actualización disponible! 🚀 Ya está activa la nueva versión **v1.1.85** de **Mutual Familiar** con grandes novedades para toda la familia:*
+>
+> 🐮 **1. Colectas Solidarias ("Vacas" Familiares):** Ahora podemos organizar colectas familiares desde la pestaña *Fondos* (en USD o Bs. a tasa BCV/Euro/USDT), anotar aportes voluntarios, subir comprobantes, validar pagos y ver la rendición de cuentas con su factura.  
+> 🏛️ **2. Asamblea Familiar:** Nueva sección en *Familia* para deliberar en foro y votar de forma transparente el ingreso de nuevos integrantes o decisiones importantes del grupo, con reglas claras de participación y consenso.  
+> 💵 **3. Mejoras en Préstamos y Pagos:**  
+> • Nuevo soporte para pagos en **Efectivo USD** (con desglose de billetes) además de Pago Móvil y Transferencia.  
+> • Botón para copiar todos los datos bancarios en un toque y opción para eliminar o actualizar métodos de pago fácilmente.  
+> • Visor mejorado de comprobantes y mayor seguridad al validar devoluciones.  
+> ⚡ **4. Actualización en Tiempo Real y Mejoras en Android / iPhone:** Los cambios en préstamos, colectas y asamblea ahora se reflejan en vivo sin salir de la pantalla, con vistas homologadas en iPhone/Web y mejor ajuste del teclado en formularios.  
+>
+> ---
+> **📲 ¿CÓMO ACTUALIZAR AHORA MISMO?**  
+> • **Android (APK):** Ingresa a https://mutualfam.vercel.app/download para descargar e instalar la versión **v1.1.85** (o desde el aviso de actualización dentro de la app / Firebase).  
+> • **iPhone / Web:** Solo abre la app; detectará la nueva versión y se actualizará automáticamente (puedes verificar **v1.1.85** en *Perfil*).  
+>
+> *¡Muchísimas gracias a Maira, Martín, Nora, Nilso y a toda la familia por probar cada detalle y ayudarnos a seguir mejorando! ❤️"*

@@ -61,7 +61,7 @@ export default function ProfileScreen({ navigation }) {
       await unregisterPushNotificationsAsync();
     } catch (_) {}
     await clearOrg();
-    await AsyncStorage.multiRemove(['jwt_token', 'refresh_token', 'cached_user_profile']);
+    await AsyncStorage.multiRemove(['jwt_token', 'refresh_token', 'cached_user_profile', 'cached_user_payment_methods']);
     navigation.reset({
       index: 0,
       routes: [{ name: 'Login' }],
@@ -72,12 +72,17 @@ export default function ProfileScreen({ navigation }) {
     setCheckingUpdate(true);
     try {
       const result = await checkForAppUpdate();
-      if (result.hasUpdate) {
+      if (result.isCompiling) {
+        Alert.alert(
+          'Compilación en progreso ⏳',
+          `Se detectó la nueva versión ${result.pendingVersion ? 'v' + result.pendingVersion : ''}, pero el instalador (APK) se está compilando en GitHub Actions. Estará disponible para descargar en unos minutos.`
+        );
+      } else if (result.hasUpdate) {
         setUpdateInfo(result);
       } else if (result.error) {
         Alert.alert(
           'Aviso',
-          'No se pudo comprobar la versión en este momento. Revisa tu conexión a internet.'
+          typeof result.error === 'string' ? result.error : 'No se pudo comprobar la versión en este momento. Intenta de nuevo en unos instantes.'
         );
       } else {
         Alert.alert(

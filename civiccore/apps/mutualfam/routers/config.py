@@ -38,11 +38,40 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Cache de releases de GitHub (v1.0.34-qa)
+# Cache de releases de GitHub (en memoria y persistente en disco)
 _github_releases_cache = {
     "timestamp": 0,
     "releases": []
 }
+
+def _get_releases_cache_path() -> str:
+    if os.path.isdir("/app/data"):
+        return "/app/data/github_releases_cache.json"
+    local_data = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "data"))
+    if os.path.isdir(local_data):
+        return os.path.join(local_data, "github_releases_cache.json")
+    return os.path.join(os.path.dirname(__file__), "github_releases_cache.json")
+
+def _load_disk_releases_cache() -> list:
+    cache_path = _get_releases_cache_path()
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list) and len(data) > 0:
+                    return data
+        except Exception as e:
+            logger.warning(f"Error leyendo cache de releases en disco: {e}")
+    return []
+
+def _save_disk_releases_cache(releases: list):
+    cache_path = _get_releases_cache_path()
+    try:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(releases, f, ensure_ascii=False)
+    except Exception as e:
+        logger.warning(f"Error guardando cache de releases en disco: {e}")
 
 def is_qa_environment() -> bool:
     """Detecta si el backend está ejecutándose en el entorno de QA/Sandbox."""
@@ -57,37 +86,60 @@ def is_qa_environment() -> bool:
     return False
 
 def fetch_github_releases():
-    """Obtiene el listado reciente de releases desde GitHub con cache de 5 minutos."""
+    """Obtiene el listado reciente de releases desde GitHub con cache en memoria y disco."""
     now = time.time()
-    if _github_releases_cache["releases"] and (now - _github_releases_cache["timestamp"] < 300):
+    if _github_releases_cache["releases"] and (now - _github_releases_cache["timestamp"] < 90):
         return _github_releases_cache["releases"]
 
     try:
         req = urllib.request.Request(
-            "https://api.github.com/repos/jorgerojasve/mutualfam/releases?per_page=10",
+            "https://api.github.com/repos/jorgerojasve/mutualfam/releases?per_page=50",
             headers={'User-Agent': 'MutualFam-Backend'}
         )
-        with urllib.request.urlopen(req, timeout=5.0) as response:
+        with urllib.request.urlopen(req, timeout=3.5) as response:
             releases = json.loads(response.read().decode())
-            if isinstance(releases, list):
+            if isinstance(releases, list) and len(releases) > 0:
                 _github_releases_cache["releases"] = releases
                 _github_releases_cache["timestamp"] = now
+                _save_disk_releases_cache(releases)
                 return releases
     except Exception as e:
-        logger.warning(f"No se pudo consultar GitHub Releases: {e}")
-        if _github_releases_cache["releases"]:
-            return _github_releases_cache["releases"]
+        logger.warning(f"No se pudo consultar GitHub Releases en vivo: {e}")
+
+    # Fallback 1: cache en memoria existente
+    if _github_releases_cache["releases"]:
+        return _github_releases_cache["releases"]
+
+    # Fallback 2: cache persistido en disco (sobrevive reinicios/suspensiones de Fly.io)
+    disk_cache = _load_disk_releases_cache()
+    if disk_cache:
+        _github_releases_cache["releases"] = disk_cache
+        _github_releases_cache["timestamp"] = now
+        return disk_cache
 
     return []
 
 def get_target_release_and_apk(is_qa: bool = None):
     """
     Encuentra el release y el asset APK correspondiente según el entorno (QA o Producción).
+    Retorna (rel_con_apk, apk_asset, latest_matching_rel).
     """
     if is_qa is None:
         is_qa = is_qa_environment()
 
     releases = fetch_github_releases()
+    latest_matching_rel = None
+    for rel in releases:
+        tag = rel.get("tag_name", "").lower()
+        if is_qa:
+            if "-qa" in tag:
+                latest_matching_rel = rel
+                break
+        else:
+            if "-qa" not in tag:
+                latest_matching_rel = rel
+                break
+
     for rel in releases:
         tag = rel.get("tag_name", "").lower()
         assets = rel.get("assets", [])
@@ -97,18 +149,18 @@ def get_target_release_and_apk(is_qa: bool = None):
                 # Priorizar asset con prefijo mutualfam-qa que termine en .apk
                 for a in assets:
                     if a.get("name", "").startswith("mutualfam-qa") and a.get("name", "").endswith(".apk"):
-                        return rel, a
+                        return rel, a, latest_matching_rel
                 for a in assets:
                     if a.get("name", "").endswith(".apk"):
-                        return rel, a
+                        return rel, a, latest_matching_rel
         else:
             # En Producción aseguramos que ni el tag ni el asset contengan -qa
             if "-qa" not in tag:
                 for a in assets:
                     name = a.get("name", "")
                     if name.endswith(".apk") and "-qa" not in name:
-                        return rel, a
-    return None, None
+                        return rel, a, latest_matching_rel
+    return None, None, latest_matching_rel
 
 def get_latest_release_info():
     """
@@ -121,19 +173,30 @@ def get_latest_release_info():
     download_url = f"{backend_base}/config/latest-apk"
 
     info = {
-        "latest_version": os.getenv("LATEST_APP_VERSION", "1.0.18"),
+        "latest_version": os.getenv("LATEST_APP_VERSION", "1.1.85"),
         "min_version": os.getenv("MIN_APP_VERSION", "1.0.0"),
         "download_url": download_url,
-        "release_notes": "Mejoras de rendimiento, estabilidad y nuevas funciones."
+        "release_notes": "Mejoras de rendimiento, estabilidad y nuevas funciones.",
+        "is_compiling": False,
+        "pending_version": None,
     }
 
-    rel, _ = get_target_release_and_apk(is_qa)
+    target_info = get_target_release_and_apk(is_qa)
+    rel = target_info[0] if (target_info and len(target_info) > 0) else None
+    latest_matching_rel = target_info[2] if (target_info and len(target_info) > 2) else None
+    if latest_matching_rel and (not rel or latest_matching_rel.get("tag_name") != rel.get("tag_name")):
+        # Hay un tag más nuevo cuyo APK aún se está compilando o subiendo en GitHub Actions
+        info["is_compiling"] = True
+        info["pending_version"] = latest_matching_rel.get("tag_name", "").lstrip("v")
+
     if rel:
         tag_name = rel.get("tag_name", "").lstrip("v")
         if tag_name:
             info["latest_version"] = tag_name
         if rel.get("body"):
             info["release_notes"] = rel.get("body").strip()
+    elif not info["is_compiling"]:
+        info["error"] = "No se pudo obtener información de releases en este momento."
 
     from services.limits import get_app_phase_summary
     phase_summary = get_app_phase_summary()
@@ -346,7 +409,8 @@ def download_latest_apk(request: Request, redirect: bool = False):
     fallback_url = "https://github.com/jorgerojasve/mutualfam/releases"
     try:
         is_qa = is_qa_environment()
-        _, asset = get_target_release_and_apk(is_qa)
+        target_info = get_target_release_and_apk(is_qa)
+        asset = target_info[1] if (target_info and len(target_info) > 1) else None
         if asset and asset.get("browser_download_url"):
             target_url = asset["browser_download_url"]
             if redirect:

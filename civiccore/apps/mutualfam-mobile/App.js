@@ -3,7 +3,7 @@ import { NavigationContainer, createNavigationContainerRef } from '@react-naviga
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, View, Text } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
@@ -13,6 +13,7 @@ import UpdateModal from './src/components/UpdateModal';
 import BetaWelcomeModal from './src/components/BetaWelcomeModal';
 import { initializeBetaState } from './src/utils/beta';
 import { authApi } from './src/api/client';
+import ErrorBoundary from './src/components/ErrorBoundary';
 
 
 // Screens
@@ -185,24 +186,26 @@ export default function App() {
   }
 
   return (
-    <OrgProvider>
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <NavigationContainer ref={navigationRef} linking={linking} theme={appNavTheme}>
-          <StatusBar style="light" backgroundColor={theme.headerBg} />
-          <Stack.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="Login" component={LoginScreen} />
-            <Stack.Screen name="CreateMutual" component={CreateMutualScreen} />
-            <Stack.Screen name="JoinMutual" component={JoinMutualScreen} />
-            <Stack.Screen name="SelectMutual" component={SelectMutualScreen} />
-            <Stack.Screen name="MainTabs" component={MainTabs} />
-          </Stack.Navigator>
-        </NavigationContainer>
-        <UpdateModal
-          updateInfo={updateInfo}
-          onDismiss={() => setUpdateInfo(null)}
-        />
-        <BetaWelcomeModal />
-      </GestureHandlerRootView>
-    </OrgProvider>
+    <ErrorBoundary>
+      <OrgProvider>
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <NavigationContainer ref={navigationRef} linking={linking} theme={appNavTheme}>
+            <StatusBar style="light" backgroundColor={theme.headerBg} />
+            <Stack.Navigator initialRouteName={initialRoute} screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="Login" component={LoginScreen} />
+              <Stack.Screen name="CreateMutual" component={CreateMutualScreen} />
+              <Stack.Screen name="JoinMutual" component={JoinMutualScreen} />
+              <Stack.Screen name="SelectMutual" component={SelectMutualScreen} />
+              <Stack.Screen name="MainTabs" component={MainTabs} />
+            </Stack.Navigator>
+          </NavigationContainer>
+          <UpdateModal
+            updateInfo={updateInfo}
+            onDismiss={() => setUpdateInfo(null)}
+          />
+          <BetaWelcomeModal />
+        </GestureHandlerRootView>
+      </OrgProvider>
+    </ErrorBoundary>
   );
 }

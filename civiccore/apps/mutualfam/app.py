@@ -1,7 +1,8 @@
 import os
 import asyncio
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
@@ -9,12 +10,17 @@ import os
 
 from civiccore.core.database import engine, Base
 import models
+import civiccore.modules.config.models
+import civiccore.modules.governance.models
+import civiccore.modules.membership.models
 from routers import auth, membership, config
 
 # Crear todas las tablas en la base de datos SQLite aislada de MutualFam
 Base.metadata.create_all(bind=engine)
 from services.repayment_reminders import ensure_reminder_column_exists
 ensure_reminder_column_exists(engine)
+from services.colectas_migration import ensure_colectas_columns_exist
+ensure_colectas_columns_exist(engine)
 
 load_dotenv()
 
@@ -22,7 +28,9 @@ app = FastAPI(title="Mutual Familiar API", version="1.0.0")
 
 @app.on_event("startup")
 async def start_repayment_reminders_task():
-    """Inicia tarea en segundo plano para evaluar y enviar recordatorios de vencimiento de préstamos."""
+    """Inicia tarea en segundo plano para evaluar y enviar recordatorios de vencimiento de préstamos y registra loop de eventos en tiempo real."""
+    from services import realtime
+    realtime.set_loop(asyncio.get_running_loop())
     async def reminder_loop():
         # Esperar brevemente al arranque del servidor
         await asyncio.sleep(15)
@@ -33,11 +41,13 @@ async def start_repayment_reminders_task():
         while True:
             try:
                 from services.repayment_reminders import check_and_send_repayment_reminders
+                from services.colectas_reminders import check_and_send_colectas_reminders
                 from civiccore.core.database import SessionLocal
                 with SessionLocal() as db:
                     check_and_send_repayment_reminders(db)
+                    check_and_send_colectas_reminders(db)
             except Exception as e:
-                print(f"⚠️ [REPAYMENT REMINDERS] Error en ciclo periódico: {e}", flush=True)
+                print(f"⚠️ [REPAYMENT/COLECTAS REMINDERS] Error en ciclo periódico: {e}", flush=True)
             await asyncio.sleep(interval)
 
     asyncio.create_task(reminder_loop())
@@ -67,18 +77,37 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    import traceback
+    traceback.print_exc()
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Error interno en el servidor: {str(exc)}"}
+    )
+
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(membership.router, prefix="/api/v1/membership", tags=["membership"])
 app.include_router(config.router, prefix="/api/v1/config", tags=["config"])
 
-from routers import loans, funds, upload
+from routers import loans, funds, upload, colectas, gobernanza
 app.include_router(loans.router, prefix="/api/v1/loans", tags=["loans"])
 app.include_router(funds.router, prefix="/api/v1/funds", tags=["funds"])
+app.include_router(colectas.router, prefix="/api/v1/colectas", tags=["colectas"])
 app.include_router(upload.router, prefix="/api/v1/upload", tags=["upload"])
+app.include_router(gobernanza.router, prefix="/api/v1/gobernanza", tags=["gobernanza"])
 
-from routers.upload import UPLOADS_DIR
+from routers.upload import UPLOADS_DIR, get_or_restore_file
 os.makedirs(UPLOADS_DIR, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
+
+class TelegramBackedStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        filepath = os.path.join(self.directory, path)
+        if not os.path.exists(filepath):
+            get_or_restore_file(path)
+        return await super().get_response(path, scope)
+
+app.mount("/uploads", TelegramBackedStaticFiles(directory=UPLOADS_DIR), name="uploads")
 
 if os.getenv("CIVICCORE_ENV") == "sandbox":
     from civiccore.testing.sandbox_router import router as sandbox_router
@@ -97,6 +126,7 @@ def health_check():
 
 
 @app.websocket("/api/v1/ws")
+@app.websocket("/api/v1/auth/ws")
 async def websocket_endpoint(websocket: WebSocket, token: str = None, org_id: str = None):
     """Canal de eventos en tiempo real. Cada cliente se suscribe a su mutual activa."""
     from jose import JWTError, jwt

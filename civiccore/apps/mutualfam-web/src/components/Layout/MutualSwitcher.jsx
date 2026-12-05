@@ -59,13 +59,13 @@ export default function MutualSwitcher() {
     setJoinError('');
     setJoinSuccess('');
     try {
-      await joinOrg(inviteCode.trim());
-      setJoinSuccess('¡Te has unido exitosamente!');
+      const res = await joinOrg(inviteCode.trim());
+      setJoinSuccess(res?.message || '¡Te has unido exitosamente!');
       setInviteCode('');
       setTimeout(() => {
         handleClose();
         window.location.reload();
-      }, 900);
+      }, 1200);
     } catch (err) {
       setJoinError(err?.message || 'Código de invitación inválido o expirado');
     } finally {
@@ -240,7 +240,16 @@ export default function MutualSwitcher() {
                   <button
                     type="button"
                     className="mutual-option-card"
-                    onClick={() => setView('create')}
+                    onClick={async () => {
+                      try {
+                        const res = await membershipApi.canCreateOrganization();
+                        if (res && res.can_create === false) {
+                          alert(res.message || 'Has alcanzado el límite permitido para crear mutuales.');
+                          return;
+                        }
+                      } catch (_) {}
+                      setView('create');
+                    }}
                   >
                     <div className="mutual-option-icon bg-blue/15 text-blue border border-blue/30">
                       <Plus size={22} />

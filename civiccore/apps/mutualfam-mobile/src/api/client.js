@@ -2,6 +2,7 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
+import { isNetworkError } from '../utils/errors';
 
 let baseURL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -37,8 +38,15 @@ console.log("baseURL final en client.js:", baseURL);
 
 export { baseURL };
 
+let onNetworkStateListener = null;
+
+export const setNetworkStateListener = (listener) => {
+  onNetworkStateListener = listener;
+};
+
 const apiClient = axios.create({
   baseURL,
+  timeout: 20000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -61,7 +69,7 @@ apiClient.interceptors.request.use(
 
 const forceLogout = async () => {
   try {
-    await AsyncStorage.multiRemove(['jwt_token', 'refresh_token', 'active_org_id', 'org_id']);
+    await AsyncStorage.multiRemove(['jwt_token', 'refresh_token', 'active_org_id', 'org_id', 'cached_user_payment_methods']);
     const { navigationRef } = require('../../App');
     if (navigationRef.isReady()) {
       navigationRef.reset({
@@ -75,8 +83,16 @@ const forceLogout = async () => {
 };
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (onNetworkStateListener) {
+      onNetworkStateListener(true);
+    }
+    return response;
+  },
   async (error) => {
+    if (isNetworkError(error) && onNetworkStateListener) {
+      onNetworkStateListener(false);
+    }
     const originalRequest = error.config;
     
     // Manejo de usuario no encontrado (base de datos limpiada o cuenta borrada)
@@ -89,9 +105,23 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Manejo de Fase 0: Si el usuario ya no pertenece a la mutual seleccionada
-    if (error.response && error.response.status === 403 && error.response.data?.detail === "No perteneces a esta mutual") {
-      await AsyncStorage.removeItem('active_org_id');
+    // Manejo de revocación de membresía / expulsión o no pertenencia (HTTP 403)
+    if (
+      error.response &&
+      error.response.status === 403 &&
+      (
+        error.response.data?.detail === "No perteneces a esta mutual" ||
+        String(error.response.data?.detail || '').toLowerCase().includes('revocada') ||
+        String(error.response.data?.detail || '').toLowerCase().includes('expulsad')
+      )
+    ) {
+      const currentOrgId = await AsyncStorage.getItem('active_org_id');
+      const keysToRemove = ['active_org_id', 'org_id', 'cached_active_org'];
+      if (currentOrgId) {
+        keysToRemove.push(`cached_members_${currentOrgId}`);
+        keysToRemove.push(`cached_asambleas_${currentOrgId}`);
+      }
+      await AsyncStorage.multiRemove(keysToRemove);
       const { navigationRef } = require('../../App');
       if (navigationRef.isReady()) {
         navigationRef.reset({
@@ -157,16 +187,28 @@ export const authApi = {
     const { data } = await apiClient.get('/membership/me');
     return data;
   },
-  register: async (email, password, fullName) => {
-    const { data } = await apiClient.post('/membership/register', {
+  register: async (email, password, fullName, firstName = null, lastName = null, identifier = null) => {
+    const payload = {
       email,
       password,
-      full_name: fullName
-    });
+      full_name: fullName,
+    };
+    if (firstName) payload.first_name = firstName;
+    if (lastName) payload.last_name = lastName;
+    if (identifier) payload.identifier = identifier;
+    const { data } = await apiClient.post('/membership/register', payload);
     return data;
   },
   getMembers: async (orgId) => {
     const { data } = await apiClient.get('/membership/members', { headers: { 'X-Organization-ID': orgId }});
+    return data;
+  },
+  solicitarRetiro: async (orgId) => {
+    const { data } = await apiClient.post(`/membership/organizations/${orgId}/withdrawal/request`);
+    return data;
+  },
+  consultarSolvencia: async (orgId) => {
+    const { data } = await apiClient.get(`/membership/organizations/${orgId}/solvencia`);
     return data;
   }
 };
@@ -216,6 +258,10 @@ export const loansApi = {
     const { data } = await apiClient.post(`/loans/contributions/${contribId}/verify_payment`);
     return data;
   },
+  rejectContributionPayment: async (contribId, motivo) => {
+    const { data } = await apiClient.post(`/loans/contributions/${contribId}/reject_payment`, { motivo });
+    return data;
+  },
   notifyRepayment: async (contribId, repayData) => {
     const { data } = await apiClient.post(`/loans/contributions/${contribId}/repay`, repayData);
     return data;
@@ -224,17 +270,29 @@ export const loansApi = {
     const { data } = await apiClient.post(`/loans/repayments/${repayId}/verify`);
     return data;
   },
+  rejectRepayment: async (repayId, motivo) => {
+    const { data } = await apiClient.post(`/loans/repayments/${repayId}/reject`, { motivo });
+    return data;
+  },
   uploadFile: async (fileUri) => {
-    let filename = fileUri.split('/').pop();
+    const cleanUri = String(fileUri || '').split('?')[0];
+    let filename = cleanUri.split('/').pop() || `comprobante_${Date.now()}.jpg`;
     let match = /\.(\w+)$/.exec(filename);
-    let type = match ? `image/${match[1]}` : `image`;
+    let ext = match ? match[1].toLowerCase() : 'jpg';
+    if (!match) filename = `${filename}.jpg`;
+    let type = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
     let formData = new FormData();
     formData.append('file', { uri: fileUri, name: filename, type });
     
     const res = await apiClient.post('/upload/', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     });
-    return res.data;
+    const url = res.data?.url || res.data?.file_url;
+    return {
+      ...res.data,
+      url,
+      file_url: url
+    };
   }
 };
 
@@ -249,4 +307,157 @@ export const fundsApi = {
   }
 };
 
+export const colectasApi = {
+  getColectas: async (estado = null) => {
+    const params = estado ? { estado } : {};
+    const { data } = await apiClient.get('/colectas/', { params });
+    return data;
+  },
+  getColecta: async (id) => {
+    const { data } = await apiClient.get(`/colectas/${id}`);
+    return data;
+  },
+  getRates: async (tasaFija = null) => {
+    const params = tasaFija ? { tasa_fija: tasaFija } : {};
+    const { data } = await apiClient.get('/colectas/tasas', { params });
+    return data;
+  },
+  createColecta: async (payload) => {
+    const { data } = await apiClient.post('/colectas/', payload);
+    return data;
+  },
+  pledgeCommitment: async (colectaId, payloadOrAmount, currency = 'USD') => {
+    if (!colectaId || colectaId === 'undefined') {
+      throw new Error('ID de colecta no válido');
+    }
+    const body = typeof payloadOrAmount === 'object' && payloadOrAmount !== null
+      ? payloadOrAmount
+      : currency === 'VES'
+        ? { monto_ves: Number(payloadOrAmount), currency: 'VES' }
+        : { monto_usd: Number(payloadOrAmount), currency: 'USD' };
+    const { data } = await apiClient.post(`/colectas/${colectaId}/compromisos`, body);
+    return data;
+  },
+  cancelCommitment: async (colectaId, compromisoId) => {
+    if (!colectaId || !compromisoId) {
+      throw new Error('Parámetros de compromiso no válidos');
+    }
+    const { data } = await apiClient.delete(`/colectas/${colectaId}/compromisos/${compromisoId}`);
+    return data;
+  },
+  triggerPaymentNotifications: async (colectaId) => {
+    if (!colectaId) {
+      throw new Error('ID de colecta no válido');
+    }
+    const { data } = await apiClient.post(`/colectas/${colectaId}/notificar-cobro`);
+    return data;
+  },
+  recordarPendientes: async (colectaId) => {
+    if (!colectaId) {
+      throw new Error('ID de colecta no válido');
+    }
+    const { data } = await apiClient.post(`/colectas/${colectaId}/recordar-pendientes`);
+    return data;
+  },
+  confirmPayment: async (colectaId, compromisoId, paymentData) => {
+    if (!colectaId || !compromisoId) {
+      throw new Error('Parámetros de pago no válidos');
+    }
+    const { data } = await apiClient.post(`/colectas/${colectaId}/compromisos/${compromisoId}/confirmar-pago`, paymentData);
+    return data;
+  },
+  rejectPayment: async (colectaId, compromisoId, { motivo }) => {
+    if (!colectaId || !compromisoId) {
+      throw new Error('Parámetros de rechazo no válidos');
+    }
+    const { data } = await apiClient.post(`/colectas/${colectaId}/compromisos/${compromisoId}/rechazar-pago`, { motivo });
+    return data;
+  },
+  verifyPayment: async (colectaId, compromisoId) => {
+    if (!colectaId || !compromisoId) {
+      throw new Error('Parámetros de compromiso no válidos');
+    }
+    const { data } = await apiClient.post(`/colectas/${colectaId}/compromisos/${compromisoId}/validar-pago`);
+    return data;
+  },
+  validateExpense: async (colectaId, expenseData) => {
+    if (!colectaId) {
+      throw new Error('ID de colecta no válido');
+    }
+    const { data } = await apiClient.post(`/colectas/${colectaId}/validar-gasto`, expenseData);
+    return data;
+  },
+  cancelColecta: async (colectaId, payload = {}) => {
+    if (!colectaId) {
+      throw new Error('ID de colecta no válido');
+    }
+    const { data } = await apiClient.patch(`/colectas/${colectaId}/cancelar`, payload);
+    return data;
+  },
+  refundCommitment: async (colectaId, compromisoId, refundData) => {
+    if (!colectaId || !compromisoId) {
+      throw new Error('Parámetros de devolución no válidos');
+    }
+    const { data } = await apiClient.post(`/colectas/${colectaId}/compromisos/${compromisoId}/devolver`, refundData);
+    return data;
+  }
+};
+
+export const governanceApi = {
+  getPropuestas: async () => {
+    const { data } = await apiClient.get('/gobernanza/propuestas');
+    return data;
+  },
+  getThrottleStatus: async () => {
+    const { data } = await apiClient.get('/gobernanza/throttle-status');
+    return data;
+  },
+  getPropuesta: async (id) => {
+    const { data } = await apiClient.get(`/gobernanza/propuestas/${id}`);
+    return data;
+  },
+  proponerIngreso: async (payload) => {
+    const { data } = await apiClient.post('/gobernanza/proponer-ingreso', payload);
+    return data;
+  },
+  proponerExpulsion: async (payload) => {
+    const { data } = await apiClient.post('/gobernanza/proponer-expulsion', payload);
+    return data;
+  },
+  votar: async (id, voto) => {
+    const { data } = await apiClient.post(`/gobernanza/propuestas/${id}/votar`, { voto });
+    return data;
+  },
+  publicarDefensa: async (id, defenseText) => {
+    const { data } = await apiClient.post(`/gobernanza/propuestas/${id}/defensa`, { defense_text: defenseText });
+    return data;
+  },
+  cerrarPropuesta: async (id) => {
+    const { data } = await apiClient.post(`/gobernanza/propuestas/${id}/cerrar`);
+    return data;
+  },
+  cancelarIngreso: async (id) => {
+    const { data } = await apiClient.post(`/gobernanza/propuestas/${id}/cancelar-ingreso`);
+    return data;
+  },
+  getComentarios: async (id) => {
+    const { data } = await apiClient.get(`/gobernanza/propuestas/${id}/comentarios`);
+    return data;
+  },
+  agregarComentario: async (id, payload) => {
+    const { data } = await apiClient.post(`/gobernanza/propuestas/${id}/comentarios`, payload);
+    return data;
+  },
+  getCandidatosDisponibles: async (search = '') => {
+    const params = search ? { q: search } : {};
+    const { data } = await apiClient.get('/gobernanza/candidatos-disponibles', { params });
+    return data;
+  },
+  getMiembrosExpulsables: async () => {
+    const { data } = await apiClient.get('/gobernanza/miembros-expulsables');
+    return data;
+  }
+};
+
 export default apiClient;
+

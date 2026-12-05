@@ -59,7 +59,7 @@ const Register = () => {
         full_name: fullName,
         first_name: formData.nombre.trim(),
         last_name: formData.apellido.trim(),
-        identifier: formData.cedula.trim(),
+        identifier: `${formData.cedulaPrefix || 'V'}-${formData.cedula.replace(/\D/g, '')}`,
         email: formData.email.trim(),
         password: formData.password
       });
@@ -75,6 +75,9 @@ const Register = () => {
             }
           } catch (_) {}
           setSuccessInfo("¡Cuenta creada y unido a tu mutual exitosamente!");
+          setTimeout(() => {
+            navigate('/loans', { replace: true });
+          }, 1000);
         } catch (joinErr) {
           console.warn("Auto-join error:", joinErr);
           const detail = joinErr?.response?.data?.detail || joinErr?.message || '';
@@ -82,14 +85,16 @@ const Register = () => {
             alert(detail);
           }
           setSuccessInfo("¡Cuenta creada exitosamente!");
+          setTimeout(() => {
+            navigate('/select-mutual', { replace: true });
+          }, 1000);
         }
       } else {
         setSuccessInfo("¡Cuenta creada exitosamente!");
+        setTimeout(() => {
+          navigate('/select-mutual', { replace: true });
+        }, 1000);
       }
-
-      setTimeout(() => {
-        navigate('/', { replace: true });
-      }, 1000);
     } catch (err) {
       const errorMsg = typeof err === 'string' ? err : (err?.message || "Error al crear la cuenta");
       setError(errorMsg);
@@ -101,21 +106,15 @@ const Register = () => {
   return (
     <div className="auth-container">
       <div className="glass-card auth-card animate-slide-up" style={{ maxWidth: '460px', padding: '1.25rem 1.15rem' }}>
-        {/* Encabezado ultra compacto para mobile */}
-        <div style={{ textAlign: 'center', marginBottom: '0.75rem' }}>
+        {/* Encabezado homologado con Android */}
+        <div style={{ textAlign: 'center', marginBottom: '0.85rem' }}>
+          <img
+            src={envConfig.isQA ? '/logo-qa.png' : '/logo.png'}
+            alt="Mutual Familiar"
+            style={{ width: '56px', height: '56px', borderRadius: '14px', marginBottom: '8px', objectFit: 'contain' }}
+          />
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}>
-            <div style={{
-              width: '2rem',
-              height: '2rem',
-              borderRadius: '8px',
-              background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-secondary))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <UserPlus color="white" size={16} />
-            </div>
-            <h2 className="text-gradient" style={{ fontSize: '1.35rem', margin: 0 }}>MutualFam</h2>
+            <h2 className="text-gradient" style={{ fontSize: '1.45rem', margin: 0, fontWeight: 700 }}>Mutual Familiar</h2>
             <EnvBadge size="small" />
           </div>
           <p className="text-muted" style={{ fontSize: '0.8rem', margin: '0.2rem 0 0' }}>
@@ -213,18 +212,31 @@ const Register = () => {
 
           <div style={{ marginBottom: '0.65rem' }}>
             <label className="form-label" style={{ fontSize: '0.78rem', marginBottom: '0.25rem' }}>Cédula de Identidad</label>
-            <div style={{ position: 'relative' }}>
-              <FileText className="text-muted" size={15} style={{ position: 'absolute', top: '10px', left: '10px' }} />
-              <input 
-                type="text" 
-                name="cedula"
-                className="form-input" 
-                style={{ padding: '0.55rem 0.5rem 0.55rem 2rem', fontSize: '16px' }}
-                value={formData.cedula}
-                onChange={handleChange}
-                placeholder="Ej. V12345678"
-                required
-              />
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <select
+                value={formData.cedulaPrefix || 'V'}
+                onChange={(e) => setFormData((prev) => ({ ...prev, cedulaPrefix: e.target.value }))}
+                className="form-input"
+                style={{ width: '74px', padding: '0.55rem 0.4rem', fontSize: '15px', fontWeight: '700', textAlign: 'center' }}
+              >
+                <option value="V">V</option>
+                <option value="E">E</option>
+              </select>
+              <div style={{ position: 'relative', flex: 1 }}>
+                <FileText className="text-muted" size={15} style={{ position: 'absolute', top: '10px', left: '10px' }} />
+                <input 
+                  type="text"
+                  inputMode="numeric"
+                  name="cedula"
+                  className="form-input" 
+                  style={{ padding: '0.55rem 0.5rem 0.55rem 2rem', fontSize: '16px' }}
+                  value={formData.cedula}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, cedula: e.target.value.replace(/\D/g, '') }))}
+                  placeholder="Solo dígitos (ej. 12345678)"
+                  maxLength={10}
+                  required
+                />
+              </div>
             </div>
           </div>
 
@@ -293,7 +305,10 @@ const Register = () => {
               alignItems: 'center',
               justifyContent: 'center',
               gap: '0.5rem',
-              boxShadow: '0 4px 14px 0 rgba(59, 130, 246, 0.45)',
+              backgroundColor: 'var(--accent-primary)',
+              borderColor: 'transparent',
+              color: '#ffffff',
+              boxShadow: '0 4px 14px 0 var(--shadow-glow, rgba(16, 185, 129, 0.4))',
               cursor: 'pointer'
             }}
             disabled={isLoading || Boolean(successInfo)}

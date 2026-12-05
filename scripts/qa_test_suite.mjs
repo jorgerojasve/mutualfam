@@ -41,6 +41,70 @@ const API_BASE = targetArg
   : (process.env.QA_API_URL || 'https://mutualfam-qa-backend.fly.dev/api/v1').replace(/\/+$/, '');
 
 const VERBOSE = args.includes('--verbose') || args.includes('-v');
+const NO_RESTORE = args.includes('--no-restore') || args.includes('--keep-state');
+
+// Mecanismo de salvaguarda y restitución de estado previo en QA
+let snapshotCreated = false;
+let isRestored = false;
+
+async function takeSnapshot() {
+  if (NO_RESTORE) {
+    console.log(`${c.yellow}ℹ Bandera --keep-state: No se capturará snapshot para restauración.${c.reset}\n`);
+    return;
+  }
+  console.log(`${c.bold}${c.yellow}🛡️  FASE 0.0: Capturando snapshot atómico de seguridad en QA...${c.reset}`);
+  try {
+    const res = await fetch(`${API_BASE}/sandbox/snapshot`, { method: 'POST' }).then(r => r.json()).catch(() => null);
+    if (res && res.status === 'success') {
+      snapshotCreated = true;
+      console.log(`   ${c.green}✔ Snapshot previo capturado exitosamente en el servidor de QA.${c.reset}`);
+      console.log(`   ${c.dim}Al culminar o interrumpirse las pruebas, el estado auténtico será restituido automáticamente.${c.reset}\n`);
+    } else {
+      console.log(`   ${c.yellow}ℹ Aviso: /sandbox/snapshot no retornó éxito (${res?.detail || 'sin respuesta'}).${c.reset}`);
+      console.log(`   ${c.dim}Se recomienda verificar respaldo local en ./backups/ antes de continuar.${c.reset}\n`);
+    }
+  } catch (err) {
+    console.log(`   ${c.yellow}ℹ Aviso capturando snapshot: ${err.message}${c.reset}\n`);
+  }
+}
+
+async function restoreState(reason = 'normal') {
+  if (isRestored) return;
+  if (NO_RESTORE) {
+    console.log(`\n${c.yellow}ℹ Bandera --keep-state: Se conserva el estado posterior a las pruebas.${c.reset}\n`);
+    return;
+  }
+  isRestored = true;
+  console.log(`\n${c.bold}${c.cyan}====================================================================${c.reset}`);
+  console.log(`${c.bold}${c.cyan}   🛡️  RESTITUCIÓN AUTOMÁTICA DEL ESTADO PREVIO DE QA                  ${c.reset}`);
+  console.log(`${c.bold}${c.cyan}====================================================================${c.reset}`);
+  try {
+    const res = await fetch(`${API_BASE}/sandbox/restore`, { method: 'POST' }).then(r => r.json()).catch(() => null);
+    if (res && res.status === 'success') {
+      console.log(`${c.green}${c.bold}✔ ¡ESTADO PREVIO RESTITUIDO AL 100%!${c.reset}`);
+      console.log(`${c.green}✔ Miembros auténticos, credenciales, métodos de pago y propuestas devueltos a su estado original.${c.reset}\n`);
+    } else {
+      console.log(`${c.yellow}⚠️ No se pudo restituir automáticamente vía /sandbox/restore (${res?.detail || 'sin respuesta'}).${c.reset}`);
+      console.log(`${c.bold}💡 Para restituir manualmente ejecuta:${c.reset} ${c.cyan}./scripts/restore_db.sh --env=qa${c.reset}\n`);
+    }
+  } catch (err) {
+    console.log(`${c.yellow}⚠️ Error conectando con endpoint de restitución: ${err.message}${c.reset}`);
+    console.log(`${c.bold}💡 Para restituir manualmente ejecuta:${c.reset} ${c.cyan}./scripts/restore_db.sh --env=qa${c.reset}\n`);
+  }
+}
+
+// Registro de señales de interrupción (Ctrl+C o kill) para nunca dejar la BD vacía
+process.on('SIGINT', async () => {
+  console.log(`\n${c.yellow}⚠️ Proceso interrumpido por el usuario (SIGINT). Ejecutando restitución de seguridad...${c.reset}`);
+  await restoreState('SIGINT');
+  process.exit(130);
+});
+
+process.on('SIGTERM', async () => {
+  console.log(`\n${c.yellow}⚠️ Proceso terminado (SIGTERM). Ejecutando restitución de seguridad...${c.reset}`);
+  await restoreState('SIGTERM');
+  process.exit(143);
+});
 
 console.log(`${c.bold}${c.cyan}====================================================================${c.reset}`);
 console.log(`${c.bold}${c.cyan}   🧪 MUTUALFAM - SUITE DE PRUEBAS AUTOMATIZADAS QA (PRE-PRODUCCIÓN)  ${c.reset}`);
@@ -76,8 +140,8 @@ async function runTest(suiteName, testName, testFn) {
 }
 
 // Helpers HTTP
-async function apiPost(endpoint, body, token = null, orgId = null) {
-  const headers = { 'Content-Type': 'application/json' };
+async function apiPost(endpoint, body, token = null, orgId = null, extraHeaders = {}) {
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (orgId) headers['X-Organization-ID'] = String(orgId);
   const res = await fetch(`${API_BASE}${endpoint}`, {
@@ -127,9 +191,13 @@ const ctx = {
 };
 
 async function executeTestSuite() {
-  // ============================================================================
-  // FASE 0: Inicialización y Puesta a Punto del Sandbox QA
-  // ============================================================================
+  await takeSnapshot();
+
+  let suiteExitCode = 0;
+  try {
+    // ============================================================================
+    // FASE 0: Inicialización y Puesta a Punto del Sandbox QA
+    // ============================================================================
   console.log(`${c.bold}${c.yellow}⚙️  FASE 0: Preparación y Limpieza del Entorno Sandbox QA...${c.reset}`);
   const resetRes = await fetch(`${API_BASE}/sandbox/reset-all`, { method: 'POST' }).then(r => r.json()).catch(() => ({}));
   if (resetRes.status === 'success') {
@@ -558,6 +626,174 @@ async function executeTestSuite() {
   });
 
   // ============================================================================
+  // SUITE 9: Colectas Solidarias ("Vacas" Familiares)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 9: Colectas Solidarias ("Vacas" Familiares)${c.reset}`);
+
+  let testColectaId = null;
+  let testCompromisoId = null;
+
+  await runTest('Colectas', 'GET /colectas/tasas retorna tasas de cambio venezolanas (BCV, USDT, Euro)', async () => {
+    const { status, data } = await apiGet('/colectas/tasas', ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 200);
+    assert.ok(data.bcv, 'Debe incluir tasa BCV');
+    assert.ok(data.bcv.rate > 0, 'La tasa BCV debe ser positiva');
+  });
+
+  await runTest('Colectas', 'POST /colectas/ crea una colecta solidaria con meta en USD y tasa BCV', async () => {
+    const { status, data } = await apiPost('/colectas/', {
+      titulo: 'Medicinas para la abuela',
+      proposito: 'Compra de medicamentos para el tratamiento mensual',
+      monto_meta_usd: 50.0,
+      tipo_tasa: 'bcv',
+      fecha_pago: '2026-11-20',
+      beneficiario_nombre: 'Abuela Carmen'
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 200);
+    assert.ok(data.id);
+    assert.equal(data.estado, 'propuesta');
+    assert.equal(data.monto_meta_usd, 50.0);
+    testColectaId = data.id;
+  });
+
+  await runTest('Colectas', 'POST /colectas/{id}/compromisos registra compromiso de aporte de familiar', async () => {
+    const { status, data } = await apiPost(`/colectas/${testColectaId}/compromisos`, {
+      monto_usd: 25.0
+    }, ctx.extraUserTokens[0], ctx.org1Id);
+    assert.equal(status, 200);
+    assert.ok(data.compromisos && data.compromisos.length > 0);
+    const c = data.compromisos.find(x => x.monto_usd === 25.0);
+    assert.ok(c);
+    testCompromisoId = c.id;
+  });
+
+  await runTest('Colectas', 'POST /colectas/{id}/compromisos/{id}/confirmar-pago notifica pago en validación y gestor valida recepción', async () => {
+    const { status, data } = await apiPost(`/colectas/${testColectaId}/compromisos/${testCompromisoId}/confirmar-pago`, {
+      payment_method: 'pago_movil',
+      referencia_pago: '998877',
+      nota_pago: 'Pago Móvil Banco de Venezuela'
+    }, ctx.extraUserTokens[0], ctx.org1Id);
+    assert.equal(status, 200);
+    assert.equal(data.monto_pagado_usd, 25.0);
+    assert.equal(data.monto_recaudado_usd, 0.0);
+
+    const valRes = await apiPost(`/colectas/${testColectaId}/compromisos/${testCompromisoId}/validar-pago`, null, ctx.founderToken, ctx.org1Id);
+    assert.equal(valRes.status, 200);
+    assert.equal(valRes.data.monto_recaudado_usd, 25.0);
+  });
+
+  let testColectaBimonedaId = null;
+
+  await runTest('Colectas', 'POST /colectas/ crea colecta en modalidad VES con contravalor dinámico USD', async () => {
+    const { status, data } = await apiPost('/colectas/', {
+      titulo: 'Reparación de Bomba de Agua del Edificio',
+      proposito: 'Sustitución de condensador y rodamientos',
+      monto_meta_ves: 2750.0,
+      currency: 'VES',
+      tipo_tasa: 'bcv',
+      fecha_pago: '2026-11-28',
+      beneficiario_nombre: 'Comité de Agua'
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 200);
+    assert.ok(data.id);
+    assert.equal(data.moneda_origen, 'VES');
+    assert.ok(data.monto_meta_usd > 0, 'Debe calcular contravalor en USD');
+    assert.ok(data.monto_meta_bs > 0, 'Debe registrar monto en Bs');
+    testColectaBimonedaId = data.id;
+  });
+
+  await runTest('Colectas', 'POST /colectas/{id}/compromisos registra compromiso de aporte en VES', async () => {
+    const { status, data } = await apiPost(`/colectas/${testColectaBimonedaId}/compromisos`, {
+      monto_ves: 1375.0,
+      currency: 'VES'
+    }, ctx.funderToken, ctx.org1Id);
+    assert.equal(status, 200);
+    assert.ok(data.compromisos && data.compromisos.length > 0);
+    const c = data.compromisos.find(x => x.monto_bs === 1375.0);
+    assert.ok(c, 'Debe encontrar el compromiso registrado en VES');
+    assert.equal(c.monto_bs, 1375.0);
+    assert.ok(c.monto_usd > 0, 'Debe registrar contravalor en USD');
+  });
+
+  // ============================================================================
+  // SUITE 10: Gobernanza y Asambleas (Admisión y Expulsión con Veto)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 10: Gobernanza y Asambleas (Admisión y Expulsión con Veto)${c.reset}`);
+
+  let testPropuestaId = null;
+
+  await runTest('Gobernanza', 'POST /gobernanza/proponer-ingreso bloquea asamblea durante período de gracia de 24h (HTTP 400)', async () => {
+    const { status, data } = await apiPost('/gobernanza/proponer-ingreso', {
+      candidate_name: 'Rosa Salazar',
+      candidate_relation: 'Tía paterna',
+      justificacion: 'Evaluadora familiar y soporte en emergencias'
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 400);
+    assert.ok(String(data.detail || '').includes('período de gracia'));
+  });
+
+  await runTest('Gobernanza', 'POST /gobernanza/proponer-ingreso en mutual con múltiples miembros crea propuesta en DEBATE sin enlace prematuro', async () => {
+    await apiPost('/config/limits', { max_members_per_mutual: 10 }, ctx.founderToken, ctx.org1Id);
+    const { status, data } = await apiPost('/gobernanza/proponer-ingreso', {
+      candidate_name: 'Rosa Salazar',
+      candidate_relation: 'Tía paterna',
+      justificacion: 'Evaluadora familiar y soporte en emergencias'
+    }, ctx.founderToken, ctx.org1Id, { 'X-Bypass-Grace-Period': 'true', 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(status, 201);
+    assert.ok(data.id);
+    assert.equal(data.status.toLowerCase(), 'debate');
+    assert.equal(data.invite_token, null, 'No debe generarse enlace antes de aprobación');
+    assert.ok(data.time_remaining_seconds > 0 && data.time_remaining_seconds <= 86400, 'En QA el debate debe ser de 1 día (máx 86400s)');
+    testPropuestaId = data.id;
+  });
+
+  await runTest('Gobernanza', 'GET /gobernanza/propuestas lista las propuestas activas de la mutual', async () => {
+    const { status, data } = await apiGet('/gobernanza/propuestas', ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 200);
+    assert.ok(Array.isArray(data));
+    assert.ok(data.some(p => p.id === testPropuestaId));
+  });
+
+  await runTest('Gobernanza', 'GET /gobernanza/propuestas/{id} retorna detalle en debate sin token de invitación', async () => {
+    const { status, data } = await apiGet(`/gobernanza/propuestas/${testPropuestaId}`, ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 200);
+    assert.equal(data.invite_token, null, 'Token de invitación no debe estar disponible en fase de debate');
+    assert.equal(data.candidate_name, 'Rosa Salazar');
+    assert.equal(data.status.toLowerCase(), 'debate');
+  });
+
+  await runTest('Gobernanza', 'POST /gobernanza/propuestas/{id}/comentarios publica opinión en foro de debate', async () => {
+    const { status, data } = await apiPost(`/gobernanza/propuestas/${testPropuestaId}/comentarios`, {
+      content: 'Totalmente de acuerdo con el ingreso de la tía Rosa',
+      stance: 'favor'
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 201);
+    assert.ok(data.id);
+    assert.equal(data.stance, 'favor');
+  });
+
+  await runTest('Gobernanza', 'GET /gobernanza/propuestas/{id}/comentarios lista intervenciones del foro', async () => {
+    const { status, data } = await apiGet(`/gobernanza/propuestas/${testPropuestaId}/comentarios`, ctx.founderToken, ctx.org1Id);
+    assert.equal(status, 200);
+    assert.ok(Array.isArray(data));
+    assert.ok(data.length >= 1);
+    assert.equal(data[0].stance, 'favor');
+  });
+
+  await runTest('Gobernanza', 'POST /gobernanza/proponer-ingreso en mutual con un solo miembro se aprueba inmediatamente con enlace', async () => {
+    const { status, data } = await apiPost('/gobernanza/proponer-ingreso', {
+      candidate_name: 'Carlos Salazar',
+      candidate_relation: 'Hermano',
+      justificacion: 'Cofundador de proyecto'
+    }, ctx.founderToken, ctx.org2Id, { 'X-Bypass-Grace-Period': 'true', 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(status, 201);
+    assert.ok(data.id);
+    assert.equal(data.status.toLowerCase(), 'approved');
+    assert.ok(data.invite_token, 'Debe incluir token de invitación al estar aprobada inmediatamente');
+    await fetch(`${API_BASE}/config/limits`, { method: 'DELETE' });
+  });
+
+  // ============================================================================
   // RESUMEN Y REPORTE FINAL
   // ============================================================================
   console.log(`\n${c.bold}${c.cyan}====================================================================${c.reset}`);
@@ -570,15 +806,23 @@ async function executeTestSuite() {
   console.log(`Pruebas Fallidas:         ${failedTests === 0 ? c.green + '0' : c.red + c.bold + failedTests}${c.reset}`);
   console.log(`Tasa de Éxito:            ${passRate === '100.0' ? c.green : c.yellow}${c.bold}${passRate}%${c.reset}\n`);
 
-  if (failedTests === 0) {
-    console.log(`${c.bold}${c.green}🎉 ¡TODAS LAS FUNCIONALIDADES EN QA FUERON CERTIFICADAS EXITOSAMENTE (100%)!${c.reset}`);
-    console.log(`${c.green}✔ El entorno de QA cumple con todos los criterios de aceptación para el pase a Producción.${c.reset}\n`);
-    process.exit(0);
-  } else {
-    console.log(`${c.bold}${c.red}⚠️ SE DETECTARON FALLOS EN ${failedTests} PRUEBA(S).${c.reset}`);
-    console.log(`${c.red}Revisa los mensajes de error antes de autorizar el pase a Producción.${c.reset}\n`);
-    process.exit(1);
+    if (failedTests === 0) {
+      console.log(`${c.bold}${c.green}🎉 ¡TODAS LAS FUNCIONALIDADES EN QA FUERON CERTIFICADAS EXITOSAMENTE (100%)!${c.reset}`);
+      console.log(`${c.green}✔ El entorno de QA cumple con todos los criterios de aceptación para el pase a Producción.${c.reset}\n`);
+      suiteExitCode = 0;
+    } else {
+      console.log(`${c.bold}${c.red}⚠️ SE DETECTARON FALLOS EN ${failedTests} PRUEBA(S).${c.reset}`);
+      console.log(`${c.red}Revisa los mensajes de error antes de autorizar el pase a Producción.${c.reset}\n`);
+      suiteExitCode = 1;
+    }
+  } catch (suiteErr) {
+    console.error(`\n${c.red}${c.bold}Error durante la ejecución de las pruebas:${c.reset}`, suiteErr);
+    suiteExitCode = 1;
+  } finally {
+    await restoreState();
   }
+
+  process.exit(suiteExitCode);
 }
 
 executeTestSuite().catch((err) => {

@@ -4,7 +4,7 @@ import { getConfig } from './config.js';
 import { wsClient } from './wsClient.js';
 
 const resolveActiveOrg = async (rawUser, storage) => {
-  const orgs = rawUser.organizations || [];
+  const orgs = (rawUser.organizations || []).filter(o => !o.status || o.status.toLowerCase() === 'active');
   const storedOrgId = (await storage.getItem('active_org_id')) || (await storage.getItem('organizationId'));
   
   let targetOrg = null;
@@ -20,8 +20,16 @@ const resolveActiveOrg = async (rawUser, storage) => {
     await storage.setItem('cached_active_org', JSON.stringify(targetOrg));
     await storage.setItem('cached_organizations', JSON.stringify(orgs));
   } else {
+    if (storedOrgId) {
+      try {
+        await storage.removeItem(`cached_members_${storedOrgId}`);
+        await storage.removeItem(`cached_asambleas_${storedOrgId}`);
+      } catch (_) {}
+    }
+    await storage.removeItem('organizationId');
     await storage.removeItem('active_org_id');
     await storage.removeItem('cached_active_org');
+    await storage.removeItem('cached_organizations');
   }
   return { orgs, targetOrg };
 };
@@ -32,6 +40,7 @@ export const useAuthStore = create((set, get) => ({
   user: null,
   activeOrg: null,
   organizations: [],
+  expelledOrganizations: [],
   isLoading: true,
 
   loadUser: async () => {
@@ -40,10 +49,25 @@ export const useAuthStore = create((set, get) => ({
       const token = await storage.getItem('jwt_token');
       if (token) {
         const rawUser = await authApi.me();
-        const user = { ...rawUser, nombre: rawUser.first_name, apellido: rawUser.last_name, cedula: rawUser.identifier };
+        const user = {
+          ...rawUser,
+          nombre: rawUser.first_name,
+          apellido: rawUser.last_name,
+          cedula: rawUser.identifier,
+          expelled_organizations: rawUser.expelled_organizations || []
+        };
         await storage.setItem('cached_user_profile', JSON.stringify(user));
+        await storage.setItem('cached_expelled_organizations', JSON.stringify(rawUser.expelled_organizations || []));
         const { orgs, targetOrg } = await resolveActiveOrg(rawUser, storage);
-        set({ isAuthenticated: true, isOffline: false, user, organizations: orgs, activeOrg: targetOrg, isLoading: false });
+        set({
+          isAuthenticated: true,
+          isOffline: false,
+          user,
+          organizations: orgs,
+          expelledOrganizations: rawUser.expelled_organizations || [],
+          activeOrg: targetOrg,
+          isLoading: false
+        });
         
         // Conectar WS
         if (targetOrg?.id) {
@@ -69,6 +93,7 @@ export const useAuthStore = create((set, get) => ({
         let cachedOrg = null;
         let cachedOrgs = [];
         let cachedUser = null;
+        let cachedExpelled = [];
         try {
           const rawCachedOrg = await storage.getItem('cached_active_org');
           if (rawCachedOrg) cachedOrg = JSON.parse(rawCachedOrg);
@@ -76,6 +101,9 @@ export const useAuthStore = create((set, get) => ({
           if (rawCachedOrgs) cachedOrgs = JSON.parse(rawCachedOrgs);
           const rawCachedUser = await storage.getItem('cached_user_profile');
           if (rawCachedUser) cachedUser = JSON.parse(rawCachedUser);
+          const rawCachedExpelled = await storage.getItem('cached_expelled_organizations');
+          if (rawCachedExpelled) cachedExpelled = JSON.parse(rawCachedExpelled);
+          else if (cachedUser?.expelled_organizations) cachedExpelled = cachedUser.expelled_organizations;
         } catch (_) {}
 
         const storedOrgId = (await storage.getItem('active_org_id')) || (await storage.getItem('organizationId'));
@@ -85,7 +113,8 @@ export const useAuthStore = create((set, get) => ({
           isLoading: false,
           user: cachedUser,
           activeOrg: cachedOrg || (storedOrgId ? { id: storedOrgId, name: 'Mi Mutual' } : null),
-          organizations: cachedOrgs.length > 0 ? cachedOrgs : []
+          organizations: cachedOrgs.length > 0 ? cachedOrgs : [],
+          expelledOrganizations: cachedExpelled || []
         });
         return;
       }
@@ -116,9 +145,22 @@ export const useAuthStore = create((set, get) => ({
     try {
       const { storage } = getConfig();
       const rawUser = await authApi.me();
-      const user = { ...rawUser, nombre: rawUser.first_name, apellido: rawUser.last_name, cedula: rawUser.identifier };
+      const user = {
+        ...rawUser,
+        nombre: rawUser.first_name,
+        apellido: rawUser.last_name,
+        cedula: rawUser.identifier,
+        expelled_organizations: rawUser.expelled_organizations || []
+      };
+      await storage.setItem('cached_user_profile', JSON.stringify(user));
+      await storage.setItem('cached_expelled_organizations', JSON.stringify(rawUser.expelled_organizations || []));
       const { orgs, targetOrg } = await resolveActiveOrg(rawUser, storage);
-      set({ user, organizations: orgs, activeOrg: targetOrg });
+      set({
+        user,
+        organizations: orgs,
+        expelledOrganizations: rawUser.expelled_organizations || [],
+        activeOrg: targetOrg
+      });
       return { user, organizations: orgs, activeOrg: targetOrg };
     } catch (e) {
       console.warn("Could not refresh user", e);
@@ -156,6 +198,7 @@ export const useAuthStore = create((set, get) => ({
   login: async (email, password) => {
     const tokenResponse = await authApi.login(email, password);
     const { storage } = getConfig();
+    await storage.removeItem('cached_user_payment_methods');
     await storage.setItem('jwt_token', tokenResponse.access_token);
     await storage.setItem('biometric_email', email);
     await storage.setItem('biometric_password', password);
@@ -190,6 +233,7 @@ export const useAuthStore = create((set, get) => ({
     await authApi.register(userData);
     const tokenResponse = await authApi.login(userData.email, userData.password);
     const { storage } = getConfig();
+    await storage.removeItem('cached_user_payment_methods');
     await storage.setItem('jwt_token', tokenResponse.access_token);
     await storage.setItem('biometric_email', userData.email);
     await storage.setItem('biometric_password', userData.password);
@@ -212,6 +256,7 @@ export const useAuthStore = create((set, get) => ({
     await storage.removeItem('cached_user_profile');
     await storage.removeItem('cached_active_org');
     await storage.removeItem('cached_organizations');
+    await storage.removeItem('cached_user_payment_methods');
     set({ isAuthenticated: false, user: null, activeOrg: null, organizations: [] });
     
     wsClient.disconnect();

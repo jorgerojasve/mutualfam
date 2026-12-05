@@ -68,7 +68,10 @@ def invite_is_expired(invite: OrganizationInvite, db: Session) -> bool:
     if expires_at is None and invite.proposal_id is None:
         org = db.query(Organization).filter(Organization.id == invite.organization_id).first()
         expires_at = org.grace_period_ends_at if org else None
-    return bool(expires_at and utcnow() > expires_at.replace(tzinfo=timezone.utc))
+    if not expires_at:
+        return False
+    exp = expires_at.replace(tzinfo=timezone.utc) if expires_at.tzinfo is None else expires_at
+    return utcnow() > exp
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
     credentials_exception = HTTPException(status_code=401, detail="No se pudo validar las credenciales")
@@ -97,6 +100,8 @@ def get_current_org_member(request: Request, current_user: User = Depends(get_cu
     
     if not membership:
         raise HTTPException(status_code=403, detail="No perteneces a esta mutual")
+    if membership.status == MemberStatus.EXPELLED:
+        raise HTTPException(status_code=403, detail="Tu membresía en esta mutual ha sido revocada por decisión de la asamblea.")
         
     org = db.query(Organization).filter(Organization.id == int(org_id)).first()
     return {"user": current_user, "membership": membership, "organization": org}
@@ -144,6 +149,23 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_user)
     
+    clean_identifier = (req.identifier or "").strip().upper()
+    if clean_identifier:
+        try:
+            import json
+            from models import UserPaymentConfig
+            initial_pm = {
+                "Pago Móvil": {
+                    "cedula": clean_identifier,
+                    "telefono": (req.phone or "").strip()
+                }
+            }
+            cfg = UserPaymentConfig(user_id=new_user.id, payment_methods_json=json.dumps(initial_pm))
+            db.add(cfg)
+            db.commit()
+        except Exception as e:
+            print(f"Warning initializing UserPaymentConfig on register: {e}")
+
     return {"message": "Usuario registrado exitosamente", "user_id": new_user.id}
 
 from services.limits import (
@@ -156,6 +178,20 @@ from services.limits import (
 class CreateOrgRequest(BaseModel):
     name: str
     description: str = ""
+
+@router.get("/organizations/can-create")
+def can_create_organization(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        check_can_create_organization(db, current_user)
+        return {"can_create": True}
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
+        return {
+            "can_create": False,
+            "code": detail.get("code", "LIMIT_MUTUALS"),
+            "message": detail.get("message", "Has alcanzado el límite permitido para crear mutuales."),
+            "contact_email": detail.get("contact_email", "mutualfam@gmail.com"),
+        }
 
 @router.post("/organizations/create")
 def create_organization(req: CreateOrgRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -226,7 +262,7 @@ def join_organization(req: JoinRequest, current_user: User = Depends(get_current
         OrganizationMembership.organization_id == invite.organization_id
     ).first()
     
-    if existing_membership:
+    if existing_membership and existing_membership.status == MemberStatus.ACTIVE:
         return {"message": "Ya eres miembro de esta mutual", "organization_id": invite.organization_id}
 
     # Validar si esta invitación ya fue consumida por otro usuario
@@ -235,7 +271,7 @@ def join_organization(req: JoinRequest, current_user: User = Depends(get_current
         OrganizationMembership.user_id != current_user.id
     ).first()
     
-    if (invite.max_uses and invite.uses_count >= invite.max_uses) or used_by_other:
+    if (invite.max_uses and invite.uses_count >= invite.max_uses) or used_by_other or invite.status == InviteStatus.USED:
         raise HTTPException(
             status_code=400,
             detail="Esta invitación ya fue utilizada por otra persona. Comunícate con el fundador de la mutual para que te genere una nueva invitación."
@@ -249,41 +285,166 @@ def join_organization(req: JoinRequest, current_user: User = Depends(get_current
 
     # Regla 2: Validar si la mutual ya alcanzó su límite máximo de miembros
     check_can_join_organization(db, invite.organization_id)
-        
-    invite.uses_count += 1
+
+    # Si la invitación está vinculada a una propuesta de ingreso de asamblea
+    if invite.proposal_id:
+        from civiccore.modules.governance.models import Proposal, ProposalStatus
+        proposal = db.query(Proposal).filter(Proposal.id == invite.proposal_id).first()
+        if not proposal:
+            raise HTTPException(status_code=400, detail="Propuesta de admisión asociada no encontrada")
+            
+        if proposal.status in [ProposalStatus.REJECTED]:
+            raise HTTPException(status_code=400, detail="Esta invitación pertenece a una propuesta que fue rechazada en la asamblea familiar.")
+            
+        if proposal.status == ProposalStatus.APPROVED:
+            # La asamblea ya aprobó el ingreso; activar inmediatamente
+            invite.uses_count = (invite.uses_count or 0) + 1
+            invite.status = InviteStatus.USED
+            proposal.target_member_id = current_user.id
+            extra = dict(proposal.extra_fields or {})
+            extra["redeemed_by_user_id"] = current_user.id
+            extra["redeemed_by_name"] = f"{current_user.first_name} {current_user.last_name}".strip()
+            extra["redeemed_at"] = utcnow().isoformat()
+            extra["member_joined"] = True
+            proposal.extra_fields = extra
+
+            if existing_membership:
+                existing_membership.status = MemberStatus.ACTIVE
+                existing_membership.role = "member"
+            else:
+                membership = OrganizationMembership(
+                    user_id=current_user.id,
+                    organization_id=invite.organization_id,
+                    role="member",
+                    status=MemberStatus.ACTIVE,
+                    invited_by_token=invite.token
+                )
+                db.add(membership)
+            db.commit()
+
+            try:
+                from services.realtime import notify_org
+                notify_org(invite.organization_id, "MIEMBRO_INGRESADO", {
+                    "user_id": current_user.id,
+                    "proposal_id": invite.proposal_id,
+                    "name": f"{current_user.first_name} {current_user.last_name}".strip()
+                })
+                notify_org(invite.organization_id, "PROPUESTA_ACTUALIZADA", {
+                    "proposal_id": invite.proposal_id,
+                    "member_joined": True
+                })
+            except Exception as e:
+                print(f"⚠️ [MEMBERSHIP] Error notificando ingreso: {e}", flush=True)
+
+            return {
+                "message": "¡Bienvenido a la mutual! Tu ingreso ha sido aprobado por la asamblea familiar.",
+                "organization_id": invite.organization_id,
+                "status": "ACTIVE"
+            }
+        elif proposal.status in [ProposalStatus.DEBATE, ProposalStatus.VOTING]:
+            # La propuesta sigue en asamblea; registrar como PENDING y vincular cuenta del candidato
+            invite.uses_count = (invite.uses_count or 0) + 1
+            proposal.target_member_id = current_user.id
+            extra = dict(proposal.extra_fields or {})
+            extra["redeemed_by_user_id"] = current_user.id
+            extra["redeemed_by_name"] = f"{current_user.first_name} {current_user.last_name}".strip()
+            extra["redeemed_at"] = utcnow().isoformat()
+            proposal.extra_fields = extra
+            
+            if not existing_membership:
+                membership = OrganizationMembership(
+                    user_id=current_user.id,
+                    organization_id=invite.organization_id,
+                    role="member",
+                    status=MemberStatus.PENDING,
+                    invited_by_token=invite.token
+                )
+                db.add(membership)
+            else:
+                existing_membership.status = MemberStatus.PENDING
+                
+            db.commit()
+            return {
+                "message": "Tu cuenta ha sido vinculada a la propuesta de asamblea. Cuando la asamblea apruebe la votación, tu membresía se activará automáticamente.",
+                "organization_id": invite.organization_id,
+                "status": "PENDING"
+            }
+
+    # Flujo regular de invitación directa (período de gracia)
+    invite.uses_count = (invite.uses_count or 0) + 1
+    if invite.max_uses and invite.uses_count >= invite.max_uses:
+        invite.status = InviteStatus.USED
     
-    membership = OrganizationMembership(
-        user_id=current_user.id,
-        organization_id=invite.organization_id,
-        role="member",
-        status=MemberStatus.ACTIVE,
-        invited_by_token=invite.token
-    )
-    db.add(membership)
+    if existing_membership:
+        existing_membership.status = MemberStatus.ACTIVE
+    else:
+        membership = OrganizationMembership(
+            user_id=current_user.id,
+            organization_id=invite.organization_id,
+            role="member",
+            status=MemberStatus.ACTIVE,
+            invited_by_token=invite.token
+        )
+        db.add(membership)
     db.commit()
+
+    try:
+        from services.realtime import notify_org
+        notify_org(invite.organization_id, "MIEMBRO_INGRESADO", {
+            "user_id": current_user.id,
+            "name": f"{current_user.first_name} {current_user.last_name}".strip()
+        })
+    except Exception as e:
+        print(f"⚠️ [MEMBERSHIP] Error notificando ingreso directo: {e}", flush=True)
     
-    return {"message": "Te has unido exitosamente a la mutual", "organization_id": invite.organization_id}
+    return {"message": "Te has unido exitosamente a la mutual", "organization_id": invite.organization_id, "status": "ACTIVE"}
 
 @router.get("/me")
 def get_me(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    memberships = db.query(OrganizationMembership).filter(OrganizationMembership.user_id == current_user.id).all()
+    active_memberships = db.query(OrganizationMembership).filter(
+        OrganizationMembership.user_id == current_user.id,
+        OrganizationMembership.status == MemberStatus.ACTIVE
+    ).all()
     orgs = []
-    for m in memberships:
+    for m in active_memberships:
         org = db.query(Organization).filter(Organization.id == m.organization_id).first()
+        if not org:
+            continue
+        m_count = db.query(OrganizationMembership).filter(
+            OrganizationMembership.organization_id == org.id,
+            OrganizationMembership.status == MemberStatus.ACTIVE
+        ).count()
         orgs.append({
             "id": org.id,
             "name": org.name,
             "role": m.role,
             "status": m.status,
-            "grace_period_ends_at": org.grace_period_ends_at
+            "grace_period_ends_at": org.grace_period_ends_at,
+            "members_count": m_count
         })
+
+    expelled_memberships = db.query(OrganizationMembership).filter(
+        OrganizationMembership.user_id == current_user.id,
+        OrganizationMembership.status == MemberStatus.EXPELLED
+    ).all()
+    expelled_orgs = []
+    for m in expelled_memberships:
+        org = db.query(Organization).filter(Organization.id == m.organization_id).first()
+        if org:
+            expelled_orgs.append({
+                "id": org.id,
+                "name": org.name,
+                "role": m.role,
+                "status": "expelled"
+            })
         
     return {
         "id": current_user.id,
         "email": current_user.email,
         "first_name": current_user.first_name,
         "last_name": current_user.last_name,
-        "organizations": orgs
+        "organizations": orgs,
+        "expelled_organizations": expelled_orgs
     }
 
 @router.get("/invites/{token}")
@@ -330,11 +491,18 @@ def get_invite_info(token: str, db: Session = Depends(get_db)):
 @router.get("")
 @router.get("/")
 @router.get("/members")
-def get_organization_members(org_member: dict = Depends(get_current_org_member), db: Session = Depends(get_db)):
+def get_organization_members(
+    include_all: bool = False,
+    org_member: dict = Depends(get_current_org_member),
+    db: Session = Depends(get_db)
+):
     if not org_member or not org_member.get("organization"):
         return []
     org_id = org_member["organization"].id
-    memberships = db.query(OrganizationMembership).filter(OrganizationMembership.organization_id == org_id).all()
+    query = db.query(OrganizationMembership).filter(OrganizationMembership.organization_id == org_id)
+    if not include_all:
+        query = query.filter(OrganizationMembership.status == MemberStatus.ACTIVE)
+    memberships = query.all()
     
     result = []
     for m in memberships:
@@ -377,3 +545,145 @@ def delete_push_token(token: str, current_user: User = Depends(get_current_user)
         db.delete(existing)
         db.commit()
     return {"message": "Token eliminado"}
+
+
+# ==========================================
+# RETIRO VOLUNTARIO Y SOLVENCIA
+# ==========================================
+
+@router.get("/organizations/{org_id}/solvencia")
+def check_solvency(
+    org_id: int,
+    target_user_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Verifica la solvencia del usuario en la mutual (deudas netas activas por préstamos descontando amortizaciones).
+    """
+    check_user_id = target_user_id if target_user_id else current_user.id
+    from models import LoanRequest, LoanStatus, LoanContribution, LoanRepayment, RepaymentStatus
+    from sqlalchemy import func
+
+    active_loans = db.query(LoanRequest).filter(
+        LoanRequest.organization_id == org_id,
+        LoanRequest.requester_id == check_user_id,
+        LoanRequest.status.in_([LoanStatus.FUNDED, LoanStatus.PARTIAL])
+    ).all()
+
+    total_debt = 0.0
+    for l in active_loans:
+        if l.repaid_at is not None:
+            continue
+        contrib_ids = [c.id for c in db.query(LoanContribution.id).filter(LoanContribution.loan_request_id == l.id).all()]
+        if not contrib_ids:
+            continue
+        total_verified = db.query(func.sum(LoanRepayment.amount_usd)).filter(
+            LoanRepayment.contribution_id.in_(contrib_ids),
+            LoanRepayment.status == RepaymentStatus.VERIFIED
+        ).scalar() or 0.0
+
+        remaining = max(0.0, round(l.amount_usd - total_verified, 2))
+        total_debt += remaining
+
+    is_solvent = (total_debt <= 0.01)
+
+    return {
+        "user_id": check_user_id,
+        "organization_id": org_id,
+        "is_solvent": is_solvent,
+        "active_debt_usd": round(total_debt, 2),
+        "active_loans_count": len(active_loans),
+        "detail": "Solvente sin deudas activas" if is_solvent else f"Tiene ${total_debt:,.2f} USD pendientes en préstamos activos"
+    }
+
+
+@router.post("/organizations/{org_id}/withdrawal/request")
+def request_withdrawal(
+    org_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Procesa la solicitud de retiro voluntario de un miembro.
+    Valida previamente la solvencia: no permite el retiro si tiene préstamos activos impagos o compromisos pendientes.
+    """
+    membership = db.query(OrganizationMembership).filter(
+        OrganizationMembership.organization_id == org_id,
+        OrganizationMembership.user_id == current_user.id
+    ).first()
+
+    if not membership:
+        raise HTTPException(status_code=404, detail="No eres miembro de esta mutual.")
+
+    if membership.status in [MemberStatus.WITHDRAWN, MemberStatus.WITHDRAWAL_REQUESTED]:
+        raise HTTPException(status_code=400, detail="Ya has solicitado tu retiro o ya no eres miembro activo.")
+
+    # 1. Validación de rol Fundador único (MB-02)
+    if membership.role == "founder":
+        other_active_members = db.query(OrganizationMembership).filter(
+            OrganizationMembership.organization_id == org_id,
+            OrganizationMembership.user_id != current_user.id,
+            OrganizationMembership.status == MemberStatus.ACTIVE
+        ).count()
+        if other_active_members > 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Eres el fundador de esta mutual. Antes de retirarte debes delegar o transferir el rol de fundador a otro miembro activo."
+            )
+
+    # 2. Validación de Solvencia neta real (CR-05)
+    from models import LoanRequest, LoanStatus, LoanContribution, LoanRepayment, RepaymentStatus
+    from sqlalchemy import func
+
+    active_loans = db.query(LoanRequest).filter(
+        LoanRequest.organization_id == org_id,
+        LoanRequest.requester_id == current_user.id,
+        LoanRequest.status.in_([LoanStatus.FUNDED, LoanStatus.PARTIAL])
+    ).all()
+
+    total_debt = 0.0
+    for l in active_loans:
+        if l.repaid_at is not None:
+            continue
+        contrib_ids = [c.id for c in db.query(LoanContribution.id).filter(LoanContribution.loan_request_id == l.id).all()]
+        if not contrib_ids:
+            continue
+        total_verified = db.query(func.sum(LoanRepayment.amount_usd)).filter(
+            LoanRepayment.contribution_id.in_(contrib_ids),
+            LoanRepayment.status == RepaymentStatus.VERIFIED
+        ).scalar() or 0.0
+
+        remaining = max(0.0, round(l.amount_usd - total_verified, 2))
+        total_debt += remaining
+
+    if total_debt > 0.01:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No puedes retirarte de la mutual mientras mantengas préstamos activos pendientes de pago (${total_debt:,.2f} USD). Por favor salda tus compromisos antes de salir."
+        )
+
+    # 3. Validación de pagos en colectas en proceso (COL-05)
+    from models import Colecta, CompromisoColecta, EstadoColecta, EstadoCompromiso
+    active_colecta_pending = db.query(CompromisoColecta).join(Colecta).filter(
+        Colecta.organization_id == org_id,
+        Colecta.estado.in_([EstadoColecta.ACTIVA, EstadoColecta.CERRADA]),
+        CompromisoColecta.socio_id == current_user.id,
+        CompromisoColecta.estado == EstadoCompromiso.PAGADO
+    ).first()
+    if active_colecta_pending:
+        raise HTTPException(
+            status_code=400,
+            detail="Tienes aportes a colectas en proceso de validación. Por favor espera a que se concilien antes de retirarte."
+        )
+
+    # 4. Procesar retiro
+    membership.status = MemberStatus.WITHDRAWN
+    db.commit()
+
+    return {
+        "message": "Tu retiro voluntario ha sido procesado exitosamente.",
+        "status": "withdrawn",
+        "organization_id": org_id,
+        "user_id": current_user.id
+    }
