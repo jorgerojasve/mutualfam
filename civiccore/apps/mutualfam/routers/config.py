@@ -93,7 +93,7 @@ def fetch_github_releases():
 
     try:
         req = urllib.request.Request(
-            "https://api.github.com/repos/jorgerojasve/mutualfam/releases?per_page=10",
+            "https://api.github.com/repos/jorgerojasve/mutualfam/releases?per_page=50",
             headers={'User-Agent': 'MutualFam-Backend'}
         )
         with urllib.request.urlopen(req, timeout=3.5) as response:
@@ -173,7 +173,7 @@ def get_latest_release_info():
     download_url = f"{backend_base}/config/latest-apk"
 
     info = {
-        "latest_version": os.getenv("LATEST_APP_VERSION", "1.0.18"),
+        "latest_version": os.getenv("LATEST_APP_VERSION", "1.1.85"),
         "min_version": os.getenv("MIN_APP_VERSION", "1.0.0"),
         "download_url": download_url,
         "release_notes": "Mejoras de rendimiento, estabilidad y nuevas funciones.",

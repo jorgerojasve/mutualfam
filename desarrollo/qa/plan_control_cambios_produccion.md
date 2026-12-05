@@ -328,3 +328,44 @@ Para mantener 100% la privacidad familiar y la ligereza del sistema:
 
 
 
+
+---
+
+## 13. Plan de Pase a Producción: Release Mayor `v1.0.35` ➔ `v1.1.85` (05/12/2026)
+
+> **Versión Origen (Producción Actual):** `v1.0.35` (`commit 5c2e31fb`)  
+> **Versión Destino (Candidata Certificada):** `v1.1.85` (`versionCode: 10185`)  
+> **Certificación Automatizada E2E en QA:** **51 / 51 pruebas superadas (100.0%)** con snapshot y restitución automática.
+
+### 13.1. Alcance Consolidado del Release (`v1.0.35` ➔ `v1.1.85`)
+
+| Módulo / Área | Mejoras Incorporadas |
+|---|---|
+| **🐮 Colectas Solidarias ("Vacas")** | • Nuevo módulo integral de colectas familiares con meta en USD o Bs. VES (`BCV`, `Euro BCV`, `USDT`, `Fija`).<br>• Compromisos voluntarios (simples o adicionales), notificación con comprobante, validación/rechazo por el gestor, rendición de cuentas con factura, devoluciones por fuerza mayor e Historial. |
+| **🏛️ Asamblea Familiar y Gobernanza** | • Propuestas de **Admisión** (supermayoría ≥75% del censo y derecho a veto) y **Expulsión** (blindaje anti-ausencias con quórum ≥75% y supermayoría ≥75%).<br>• Foro de debate en tiempo real con posturas, menciones `@` e imágenes.<br>• Bloqueo automático de acceso a mutuales revocadas y protección anti-spam de propuestas. |
+| **💵 Préstamos y Métodos de Pago** | • Soporte de **Efectivo USD** con nómina de billetes, seriales y correspondencia de moneda en devoluciones.<br>• Tarjetas bancarias con copiado rápido (*«Copiar todo para el banco»*), opción para **eliminar métodos de pago (`🗑️`)** y rechazo justificado de pagos/devoluciones.<br>• Blindaje de transición a Historial (solo tras validar devolución) y auto-verificación tras 7 días de inacción.<br>• Respaldo y restauración automática de comprobantes vía Telegram. |
+| **📱 Experiencia Android, iOS y Web** | • Sincronización en vivo por **WebSockets** en préstamos, colectas y asambleas.<br>• Homologación visual 100% entre Android e iOS/Web y **auto-detección/recarga automática** de nuevas versiones en Web/PWA.<br>• Selector `[V | E]` numérico en registro, ajuste de teclado en pantallas móviles y validación preventiva de límites antes de llenar formularios. |
+| **🛡️ Base de Datos y Migraciones** | • Creación automática de nuevas tablas (`colectas`, `compromisos_colecta`, `proposal_rate_limits`) y auto-migración idempotente (`ALTER TABLE ADD COLUMN`) de todas las columnas nuevas en `loan_contributions`, `fund_contributions`, `loan_repayments` y `comments`. |
+
+### 13.2. Mensajes de WhatsApp para el Grupo Familiar (`v1.1.85`)
+
+#### A) Aviso Previo Breve (Antes del Despliegue):
+> *"¡Hola familia! 🌟 En unos minutos realizaremos una actualización importante de **Mutual Familiar** para activar las nuevas funciones de **Colectas ("Vacas")** y **Asamblea Familiar**, además de varias mejoras de comodidad y seguridad. La app tendrá una breve pausa de unos 5 minutos; les aviso apenas esté lista para actualizar."*
+
+#### B) Mensaje de Lanzamiento y Resumen de Mejoras (`v1.1.85`):
+> *"¡Actualización disponible! 🚀 Ya está activa la nueva versión **v1.1.85** de **Mutual Familiar** con grandes novedades para toda la familia:*
+>
+> 🐮 **1. Colectas Solidarias ("Vacas" Familiares):** Ahora podemos organizar colectas familiares desde la pestaña *Fondos* (en USD o Bs. a tasa BCV/Euro/USDT), anotar aportes voluntarios, subir comprobantes, validar pagos y ver la rendición de cuentas con su factura.  
+> 🏛️ **2. Asamblea Familiar:** Nueva sección en *Familia* para deliberar en foro y votar de forma transparente el ingreso de nuevos integrantes o decisiones importantes del grupo, con reglas claras de participación y consenso.  
+> 💵 **3. Mejoras en Préstamos y Pagos:**  
+> • Nuevo soporte para pagos en **Efectivo USD** (con desglose de billetes) además de Pago Móvil y Transferencia.  
+> • Botón para copiar todos los datos bancarios en un toque y opción para eliminar o actualizar métodos de pago fácilmente.  
+> • Visor mejorado de comprobantes y mayor seguridad al validar devoluciones.  
+> ⚡ **4. Actualización en Tiempo Real y Mejoras en Android / iPhone:** Los cambios en préstamos, colectas y asamblea ahora se reflejan en vivo sin salir de la pantalla, con vistas homologadas en iPhone/Web y mejor ajuste del teclado en formularios.  
+>
+> ---
+> **📲 ¿CÓMO ACTUALIZAR AHORA MISMO?**  
+> • **Android (APK):** Ingresa a https://mutualfam.vercel.app/download para descargar e instalar la versión **v1.1.85** (o desde el aviso de actualización dentro de la app / Firebase).  
+> • **iPhone / Web:** Solo abre la app; detectará la nueva versión y se actualizará automáticamente (puedes verificar **v1.1.85** en *Perfil*).  
+>
+> *¡Muchísimas gracias a Maira, Martín, Nora, Nilso y a toda la familia por probar cada detalle y ayudarnos a seguir mejorando! ❤️"*
