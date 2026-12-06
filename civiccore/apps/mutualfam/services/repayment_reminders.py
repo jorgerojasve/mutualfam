@@ -16,6 +16,10 @@ def ensure_reminder_column_exists(engine):
         ("fund_contributions", "rejection_date", "DATETIME"),
         ("loan_repayments", "rejection_reason", "TEXT"),
         ("loan_repayments", "rejected_at", "DATETIME"),
+        ("users", "identifier", "VARCHAR(30)"),
+        ("users", "email_verified", "BOOLEAN DEFAULT 0"),
+        ("users", "email_verified_at", "DATETIME"),
+        ("users", "password_changed_at", "DATETIME"),
     ]
     for table, col, col_type in columns_to_add:
         try:
@@ -25,6 +29,40 @@ def ensure_reminder_column_exists(engine):
                 logger.info(f"Columna {col} agregada a {table}")
         except Exception:
             pass
+
+    # Backfill seguro de users.identifier desde mutualfam_user_payment_configs para cuentas existentes
+    try:
+        import json
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT u.id, p.payment_methods_json FROM users u "
+                    "JOIN mutualfam_user_payment_configs p ON p.user_id = u.id "
+                    "WHERE u.identifier IS NULL OR TRIM(u.identifier) = ''"
+                )
+            ).fetchall()
+            for uid, pm_json in rows:
+                try:
+                    pm = json.loads(pm_json or "{}")
+                    ced = (
+                        (pm.get("Pago Móvil") or {}).get("cedula")
+                        or (pm.get("Transferencia Bancaria") or {}).get("cedula")
+                        or ""
+                    ).strip().upper()
+                    if ced:
+                        if ced.isdigit():
+                            ced = f"V-{ced}"
+                        elif len(ced) > 1 and ced[0] in ("V", "E", "J", "G", "C") and ced[1] != "-":
+                            ced = f"{ced[0]}-{ced[1:]}"
+                        conn.execute(
+                            text("UPDATE users SET identifier = :ced WHERE id = :uid"),
+                            {"ced": ced, "uid": uid},
+                        )
+                except Exception:
+                    pass
+            conn.commit()
+    except Exception:
+        pass
 
 def format_ve_amount(amount: float) -> str:
     """Formatea un monto al estándar venezolano $ 1.250,50"""

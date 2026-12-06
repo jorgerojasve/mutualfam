@@ -794,6 +794,174 @@ async function executeTestSuite() {
   });
 
   // ============================================================================
+  // SUITE 11: Recuperación y Seguridad de Cuenta (OTP, Cédula, Cambio de Clave/Correo)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 11: Recuperación y Seguridad de Cuenta${c.reset}`);
+
+  const recEmail = 'recuperacion.qa@gmail.com';
+  const recNewEmail = 'recuperacion.nueva@gmail.com';
+  const recPass1 = 'ClaveInicial123!';
+  const recPass2 = 'ClaveNueva456!';
+  const recPass3 = 'ClaveFinal789!';
+  let recOldAccessToken = null;
+  let recOldRefreshToken = null;
+  let recActiveToken = null;
+
+  await runTest('Recuperacion', 'Registro con cédula persiste identifier y permite login inicial', async () => {
+    const reg = await apiPost('/membership/register', {
+      email: recEmail,
+      password: recPass1,
+      first_name: 'Elena',
+      last_name: 'Recuperación',
+      identifier: 'V-19876543',
+    });
+    assert.equal(reg.status, 200);
+
+    const loginRes = await apiFormLogin(recEmail, recPass1);
+    assert.equal(loginRes.status, 200);
+    recOldAccessToken = loginRes.data.access_token;
+    recOldRefreshToken = loginRes.data.refresh_token;
+
+    const meRes = await apiGet('/membership/me', recOldAccessToken);
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.data.identifier, 'V-19876543');
+    assert.equal(meRes.data.email_verified, false);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/lookup-email-hint retorna correo enmascarado por cédula y oculta inexistentes', async () => {
+    const found = await apiPost('/auth/lookup-email-hint', { cedula: 'V-19876543' });
+    assert.equal(found.status, 200);
+    assert.equal(found.data.found, true);
+    assert.ok(found.data.email_hint && found.data.email_hint.includes('***') && found.data.email_hint.endsWith('@gmail.com'));
+
+    const missing = await apiPost('/auth/lookup-email-hint', { cedula: 'V-99999991' });
+    assert.equal(missing.status, 200);
+    assert.equal(missing.data.found, false);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/forgot-password responde neutral y emite OTP de 6 dígitos en QA', async () => {
+    const unknown = await apiPost('/auth/forgot-password', { email: 'noexiste.xyz@gmail.com' });
+    assert.equal(unknown.status, 200);
+    assert.equal(unknown.data.status, 'ok');
+
+    const known = await apiPost('/auth/forgot-password', { email: recEmail });
+    assert.equal(known.status, 200);
+    assert.equal(known.data.status, 'ok');
+
+    const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recEmail)}`);
+    assert.equal(otpRes.status, 200);
+    assert.match(String(otpRes.data.code), /^\d{6}$/);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/reset-password bloquea el código tras 5 intentos fallidos', async () => {
+    const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recEmail)}`);
+    const realCode = otpRes.data.code;
+    const wrongCode = realCode === '000000' ? '111111' : '000000';
+
+    for (let i = 0; i < 5; i++) {
+      const bad = await apiPost('/auth/reset-password', {
+        email: recEmail,
+        code: wrongCode,
+        new_password: recPass2,
+      });
+      assert.equal(bad.status, 400);
+    }
+
+    // Incluso con el código correcto, el token ya debe estar quemado
+    const burned = await apiPost('/auth/reset-password', {
+      email: recEmail,
+      code: realCode,
+      new_password: recPass2,
+    });
+    assert.equal(burned.status, 400);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/reset-password actualiza contraseña, marca correo verificado e invalida sesiones previas', async () => {
+    // Esperar 1.1s para garantizar password_changed_at > iat del token inicial
+    await new Promise((r) => setTimeout(r, 1100));
+
+    const reqOtp = await apiPost('/auth/forgot-password', { email: recEmail }, null, null, { 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(reqOtp.status, 200);
+
+    const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recEmail)}`);
+    assert.equal(otpRes.status, 200);
+
+    const reset = await apiPost('/auth/reset-password', {
+      email: recEmail,
+      code: otpRes.data.code,
+      new_password: recPass2,
+    });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.data.status, 'ok');
+
+    // Contraseña vieja falla
+    const oldLogin = await apiFormLogin(recEmail, recPass1);
+    assert.equal(oldLogin.status, 401);
+
+    // Refresh token previo rechazado
+    const oldRefresh = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${recOldRefreshToken}` },
+    });
+    assert.equal(oldRefresh.status, 401);
+
+    // Access token previo rechazado
+    const oldMe = await apiGet('/membership/me', recOldAccessToken);
+    assert.equal(oldMe.status, 401);
+
+    // Nueva contraseña funciona y correo queda verificado
+    const newLogin = await apiFormLogin(recEmail, recPass2);
+    assert.equal(newLogin.status, 200);
+    recActiveToken = newLogin.data.access_token;
+
+    const meRes = await apiGet('/membership/me', recActiveToken);
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.data.email_verified, true);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/change-password autenticado actualiza clave y entrega nuevos tokens', async () => {
+    const ch = await apiPost('/auth/change-password', {
+      current_password: recPass2,
+      new_password: recPass3,
+    }, recActiveToken);
+    assert.equal(ch.status, 200);
+    assert.ok(ch.data.access_token);
+    assert.ok(ch.data.refresh_token);
+    recActiveToken = ch.data.access_token;
+
+    const loginNew = await apiFormLogin(recEmail, recPass3);
+    assert.equal(loginNew.status, 200);
+  });
+
+  await runTest('Recuperacion', 'Cambio de correo por OTP y actualización de cédula en Perfil', async () => {
+    const sendOtp = await apiPost('/auth/send-email-verification', {
+      new_email: recNewEmail,
+    }, recActiveToken, null, { 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(sendOtp.status, 200);
+
+    const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recNewEmail)}`);
+    assert.equal(otpRes.status, 200);
+
+    const confirm = await apiPost('/auth/confirm-email', {
+      code: otpRes.data.code,
+    }, recActiveToken);
+    assert.equal(confirm.status, 200);
+    assert.equal(confirm.data.email, recNewEmail);
+    assert.equal(confirm.data.email_verified, true);
+
+    const updCed = await apiPost('/auth/update-identifier', {
+      identifier: 'E-88776655',
+    }, recActiveToken);
+    assert.equal(updCed.status, 200);
+    assert.equal(updCed.data.identifier, 'E-88776655');
+
+    const lookupNew = await apiPost('/auth/lookup-email-hint', { cedula: 'E-88776655' });
+    assert.equal(lookupNew.status, 200);
+    assert.equal(lookupNew.data.found, true);
+    assert.ok(lookupNew.data.email_hint.endsWith('@gmail.com'));
+  });
+
+  // ============================================================================
   // RESUMEN Y REPORTE FINAL
   // ============================================================================
   console.log(`\n${c.bold}${c.cyan}====================================================================${c.reset}`);

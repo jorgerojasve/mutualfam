@@ -86,6 +86,12 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
         raise credentials_exception
+
+    if user.password_changed_at:
+        token_iat = payload.get("iat")
+        pw_dt = user.password_changed_at.replace(tzinfo=timezone.utc) if user.password_changed_at.tzinfo is None else user.password_changed_at
+        if token_iat is not None and int(token_iat) < (int(pw_dt.timestamp()) - 1):
+            raise HTTPException(status_code=401, detail="Sesión expirada por cambio de contraseña. Inicia sesión nuevamente.")
     return user
 
 def get_current_org_member(request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -117,7 +123,9 @@ class RegisterRequest(BaseModel):
 
 @router.post("/register")
 def register(req: RegisterRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == req.email).first()
+    from sqlalchemy import func
+    email_clean = (req.email or "").strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email_clean).first()
     if user:
         raise HTTPException(status_code=400, detail="El email ya está registrado")
     
@@ -138,33 +146,25 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     if not first_name:
         first_name = req.email.split("@")[0]
 
+    clean_identifier = (req.identifier or "").strip().upper().replace(" ", "")
+    if clean_identifier:
+        if clean_identifier.isdigit():
+            clean_identifier = f"V-{clean_identifier}"
+        elif len(clean_identifier) > 1 and clean_identifier[0] in ("V", "E", "J", "G", "C") and clean_identifier[1] != "-":
+            clean_identifier = f"{clean_identifier[0]}-{clean_identifier[1:]}"
+
     new_user = User(
-        email=req.email,
+        email=req.email.strip().lower(),
         hashed_password=hashed_pw,
         first_name=first_name,
         last_name=last_name,
-        phone=req.phone or ""
+        phone=req.phone or "",
+        identifier=clean_identifier or None,
+        email_verified=False,
     )
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-    
-    clean_identifier = (req.identifier or "").strip().upper()
-    if clean_identifier:
-        try:
-            import json
-            from models import UserPaymentConfig
-            initial_pm = {
-                "Pago Móvil": {
-                    "cedula": clean_identifier,
-                    "telefono": (req.phone or "").strip()
-                }
-            }
-            cfg = UserPaymentConfig(user_id=new_user.id, payment_methods_json=json.dumps(initial_pm))
-            db.add(cfg)
-            db.commit()
-        except Exception as e:
-            print(f"Warning initializing UserPaymentConfig on register: {e}")
 
     return {"message": "Usuario registrado exitosamente", "user_id": new_user.id}
 
@@ -443,6 +443,9 @@ def get_me(current_user: User = Depends(get_current_user), db: Session = Depends
         "email": current_user.email,
         "first_name": current_user.first_name,
         "last_name": current_user.last_name,
+        "phone": current_user.phone or "",
+        "identifier": current_user.identifier or "",
+        "email_verified": bool(current_user.email_verified),
         "organizations": orgs,
         "expelled_organizations": expelled_orgs
     }

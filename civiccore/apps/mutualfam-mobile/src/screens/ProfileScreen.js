@@ -17,6 +17,7 @@ import { authApi } from '../api/client';
 import { unregisterPushNotificationsAsync } from '../services/notifications';
 import { getCurrentAppVersion, checkForAppUpdate } from '../services/appUpdates';
 import UpdateModal from '../components/UpdateModal';
+import AccountSecurityCard from '../components/AccountSecurityCard';
 import { getMobileEnvironmentConfig } from '../utils/env';
 import { openSupportEmail, showSupportEmailFallback, SUPPORT_EMAIL } from '../utils/support';
 import { useBetaPhase, showBetaInfoAlert } from '../utils/beta';
@@ -55,6 +56,14 @@ export default function ProfileScreen({ navigation }) {
   const currentVersion = getCurrentAppVersion();
   const envConfig = getMobileEnvironmentConfig();
   const { isBeta, phaseLabel } = useBetaPhase();
+
+  const refreshUserProfile = async () => {
+    try {
+      const user = await authApi.me();
+      setCurrentUser(user);
+      await AsyncStorage.setItem('cached_user_profile', JSON.stringify(user));
+    } catch (_) {}
+  };
 
   const handleLogout = async () => {
     try {
@@ -145,6 +154,13 @@ export default function ProfileScreen({ navigation }) {
           Si no puedes ver tus datos, es probable que tu sesión haya expirado o la base de datos se haya reiniciado.
         </Text>
       </View>
+
+      {/* Tarjeta: Seguridad de la Cuenta */}
+      <AccountSecurityCard
+        user={currentUser}
+        isOffline={isOffline}
+        onUserUpdated={refreshUserProfile}
+      />
 
       {/* Tarjeta: Soporte y Ayuda Beta */}
       <View style={styles.card}>
