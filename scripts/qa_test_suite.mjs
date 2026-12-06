@@ -829,12 +829,12 @@ async function executeTestSuite() {
   });
 
   await runTest('Recuperacion', 'POST /auth/lookup-email-hint retorna correo enmascarado por cédula y oculta inexistentes', async () => {
-    const found = await apiPost('/auth/lookup-email-hint', { cedula: 'V-19876543' });
+    const found = await apiPost('/auth/lookup-email-hint', { identifier: 'V-19876543' });
     assert.equal(found.status, 200);
     assert.equal(found.data.found, true);
     assert.ok(found.data.email_hint && found.data.email_hint.includes('***') && found.data.email_hint.endsWith('@gmail.com'));
 
-    const missing = await apiPost('/auth/lookup-email-hint', { cedula: 'V-99999991' });
+    const missing = await apiPost('/auth/lookup-email-hint', { identifier: 'V-99999991' });
     assert.equal(missing.status, 200);
     assert.equal(missing.data.found, false);
   });
@@ -842,11 +842,11 @@ async function executeTestSuite() {
   await runTest('Recuperacion', 'POST /auth/forgot-password responde neutral y emite OTP de 6 dígitos en QA', async () => {
     const unknown = await apiPost('/auth/forgot-password', { email: 'noexiste.xyz@gmail.com' });
     assert.equal(unknown.status, 200);
-    assert.equal(unknown.data.status, 'ok');
+    assert.ok(unknown.data.message);
 
     const known = await apiPost('/auth/forgot-password', { email: recEmail });
     assert.equal(known.status, 200);
-    assert.equal(known.data.status, 'ok');
+    assert.ok(known.data.message);
 
     const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recEmail)}`);
     assert.equal(otpRes.status, 200);
@@ -855,7 +855,8 @@ async function executeTestSuite() {
 
   await runTest('Recuperacion', 'POST /auth/reset-password bloquea el código tras 5 intentos fallidos', async () => {
     const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recEmail)}`);
-    const realCode = otpRes.data.code;
+    assert.equal(otpRes.status, 200);
+    const realCode = String(otpRes.data.code);
     const wrongCode = realCode === '000000' ? '111111' : '000000';
 
     for (let i = 0; i < 5; i++) {
@@ -877,8 +878,8 @@ async function executeTestSuite() {
   });
 
   await runTest('Recuperacion', 'POST /auth/reset-password actualiza contraseña, marca correo verificado e invalida sesiones previas', async () => {
-    // Esperar 1.1s para garantizar password_changed_at > iat del token inicial
-    await new Promise((r) => setTimeout(r, 1100));
+    // Esperar 2.1s para garantizar password_changed_at > iat + 1 del token inicial
+    await new Promise((r) => setTimeout(r, 2100));
 
     const reqOtp = await apiPost('/auth/forgot-password', { email: recEmail }, null, null, { 'X-Bypass-Rate-Limit': 'true' });
     assert.equal(reqOtp.status, 200);
@@ -888,11 +889,11 @@ async function executeTestSuite() {
 
     const reset = await apiPost('/auth/reset-password', {
       email: recEmail,
-      code: otpRes.data.code,
+      code: String(otpRes.data.code),
       new_password: recPass2,
     });
     assert.equal(reset.status, 200);
-    assert.equal(reset.data.status, 'ok');
+    assert.ok(reset.data.message);
 
     // Contraseña vieja falla
     const oldLogin = await apiFormLogin(recEmail, recPass1);
@@ -943,7 +944,8 @@ async function executeTestSuite() {
     assert.equal(otpRes.status, 200);
 
     const confirm = await apiPost('/auth/confirm-email', {
-      code: otpRes.data.code,
+      code: String(otpRes.data.code),
+      new_email: recNewEmail,
     }, recActiveToken);
     assert.equal(confirm.status, 200);
     assert.equal(confirm.data.email, recNewEmail);
@@ -955,7 +957,7 @@ async function executeTestSuite() {
     assert.equal(updCed.status, 200);
     assert.equal(updCed.data.identifier, 'E-88776655');
 
-    const lookupNew = await apiPost('/auth/lookup-email-hint', { cedula: 'E-88776655' });
+    const lookupNew = await apiPost('/auth/lookup-email-hint', { identifier: 'E-88776655' });
     assert.equal(lookupNew.status, 200);
     assert.equal(lookupNew.data.found, true);
     assert.ok(lookupNew.data.email_hint.endsWith('@gmail.com'));

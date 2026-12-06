@@ -95,7 +95,10 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
     }
     setLoading(true);
     try {
-      await authApi.confirmEmail(cleanCode);
+      await authApi.confirmEmail(
+        cleanCode,
+        activeModal === 'change_email' ? targetEmailLabel : null
+      );
       if (onUserUpdated) await onUserUpdated();
       setSuccessMsg(
         activeModal === 'change_email'
@@ -583,3 +586,4 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
 }
 
 export default AccountSecurityCard;
+
