@@ -187,6 +187,34 @@ export const authApi = {
     const { data } = await apiClient.get('/membership/me');
     return data;
   },
+  forgotPassword: async (email) => {
+    const { data } = await apiClient.post('/auth/forgot-password', { email });
+    return data;
+  },
+  resetPassword: async (email, code, new_password) => {
+    const { data } = await apiClient.post('/auth/reset-password', { email, code, new_password });
+    return data;
+  },
+  lookupEmailHint: async (identifier) => {
+    const { data } = await apiClient.post('/auth/lookup-email-hint', { identifier });
+    return data;
+  },
+  changePassword: async (current_password, new_password) => {
+    const { data } = await apiClient.post('/auth/change-password', { current_password, new_password });
+    return data;
+  },
+  sendEmailVerification: async (new_email = null) => {
+    const { data } = await apiClient.post('/auth/send-email-verification', new_email ? { new_email } : {});
+    return data;
+  },
+  confirmEmail: async (code, new_email = null) => {
+    const { data } = await apiClient.post('/auth/confirm-email', new_email ? { code, new_email } : { code });
+    return data;
+  },
+  updateIdentifier: async (identifier) => {
+    const { data } = await apiClient.post('/auth/update-identifier', { identifier });
+    return data;
+  },
   register: async (email, password, fullName, firstName = null, lastName = null, identifier = null) => {
     const payload = {
       email,

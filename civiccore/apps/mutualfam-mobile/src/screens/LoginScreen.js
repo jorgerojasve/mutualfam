@@ -10,6 +10,7 @@ import { getErrorMessage } from '../utils/errors';
 import { OrgContext } from '../context/OrgContext';
 import { openSupportEmail } from '../utils/support';
 import BetaBadge from '../components/BetaBadge';
+import AccountRecoveryModal from '../components/AccountRecoveryModal';
 import theme from '../utils/theme';
 
 export default function LoginScreen({ route, navigation }) {
@@ -29,6 +30,7 @@ export default function LoginScreen({ route, navigation }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [invite, setInvite] = useState(null); // { token, organization_name }
+  const [recoveryVisible, setRecoveryVisible] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   useEffect(() => {
@@ -338,6 +340,18 @@ export default function LoginScreen({ route, navigation }) {
           )}
         </TouchableOpacity>
 
+        {!isRegistering && (
+          <TouchableOpacity
+            style={styles.forgotButton}
+            onPress={() => setRecoveryVisible(true)}
+            disabled={loading}
+            activeOpacity={0.75}
+          >
+            <Ionicons name="key-outline" size={15} color="#38bdf8" style={{ marginRight: 6 }} />
+            <Text style={styles.forgotText}>¿Olvidaste tu contraseña o tu correo?</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity 
           style={styles.switchButton} 
           onPress={() => setIsRegistering(!isRegistering)}
@@ -363,6 +377,15 @@ export default function LoginScreen({ route, navigation }) {
         </TouchableOpacity>
       </View>
       </ScrollView>
+      <AccountRecoveryModal
+        visible={recoveryVisible}
+        onClose={() => setRecoveryVisible(false)}
+        initialEmail={email}
+        onRecovered={(recoveredEmail) => {
+          if (recoveredEmail) setEmail(recoveredEmail);
+          setPassword('');
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -501,6 +524,18 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 16,
+  },
+  forgotButton: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+  },
+  forgotText: {
+    color: '#38bdf8',
+    fontSize: 14,
+    fontWeight: '600',
   },
   switchButton: {
     marginTop: 20,

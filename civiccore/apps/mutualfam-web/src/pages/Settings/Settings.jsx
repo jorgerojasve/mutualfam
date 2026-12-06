@@ -18,15 +18,16 @@ import {
   Sparkles
 } from 'lucide-react';
 import { EnvBadge } from '../../components/Common/EnvBadge';
+import { AccountSecurityCard } from '../../components/Common/AccountSecurityCard';
 import { getEnvironmentConfig } from '../../utils/env';
 import { checkForWebUpdate, applyWebUpdate } from '../../utils/versionCheck';
 import packageJson from '../../../package.json';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
-const APP_VERSION = packageJson.version || '1.1.85';
+const APP_VERSION = packageJson.version || '1.1.86';
 
 export default function ProfileAndSettings() {
-  const { user, activeOrg, logout, isOffline } = useAuthStore();
+  const { user, activeOrg, logout, isOffline, loadUser } = useAuthStore();
   const envConfig = getEnvironmentConfig();
 
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -165,6 +166,13 @@ export default function ProfileAndSettings() {
           Si no puedes ver tus datos, es probable que tu sesión haya expirado o la base de datos se haya reiniciado.
         </p>
       </div>
+
+      {/* Tarjeta: Seguridad de la Cuenta (Homologada con Android) */}
+      <AccountSecurityCard
+        user={user}
+        isOffline={isOffline}
+        onUserUpdated={loadUser}
+      />
 
       {/* Tarjeta 2: Soporte y Ayuda Beta (Homologada con Android) */}
       <div className="profile-card">

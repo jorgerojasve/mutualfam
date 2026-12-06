@@ -131,6 +131,13 @@ export const authApi = {
   },
   register: (userData) => request('/membership/register', { method: 'POST', body: JSON.stringify(userData) }),
   me: () => request('/membership/me'),
+  forgotPassword: (email) => request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (email, code, new_password) => request('/auth/reset-password', { method: 'POST', body: JSON.stringify({ email, code, new_password }) }),
+  lookupEmailHint: (identifier) => request('/auth/lookup-email-hint', { method: 'POST', body: JSON.stringify({ identifier }) }),
+  changePassword: (current_password, new_password) => request('/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password, new_password }) }),
+  sendEmailVerification: (new_email = null) => request('/auth/send-email-verification', { method: 'POST', body: JSON.stringify(new_email ? { new_email } : {}) }),
+  confirmEmail: (code, new_email = null) => request('/auth/confirm-email', { method: 'POST', body: JSON.stringify(new_email ? { code, new_email } : { code }) }),
+  updateIdentifier: (identifier) => request('/auth/update-identifier', { method: 'POST', body: JSON.stringify({ identifier }) }),
 };
 
 // ─────────────────────────────────────────────

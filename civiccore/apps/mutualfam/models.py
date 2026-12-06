@@ -297,3 +297,25 @@ class ProposalRateLimit(Base):
     user = relationship("User", foreign_keys=[user_id])
 
 
+
+
+class AccountRecoveryToken(Base):
+    """
+    Tokens OTP de 6 dígitos (almacenados únicamente como hash SHA-256)
+    para recuperación de contraseña, verificación de correo y cambio de correo.
+    """
+    __tablename__ = "account_recovery_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    purpose = Column(String(30), nullable=False, index=True)  # 'password_reset' | 'email_verify' | 'email_change'
+    target_email = Column(String(150), nullable=False, index=True)
+    code_hash = Column(String(128), nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=5, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    requester_ip = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=utcnow)
+
+    user = relationship("User", foreign_keys=[user_id])
