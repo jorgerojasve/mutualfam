@@ -158,7 +158,7 @@ def create_loan_request(
         member_ids,
         "Nueva solicitud de préstamo",
         f"{org_member['user'].first_name} solicitó ${loan.amount_usd} para {loan.motive}",
-        data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "action": "loan_created"},
+        data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": new_loan.id, "loan_id": new_loan.id, "organization_id": new_loan.organization_id, "action": "loan_created"},
     )
 
     requester_config = db.query(UserPaymentConfig).filter(UserPaymentConfig.user_id == org_member["user"].id).first()
