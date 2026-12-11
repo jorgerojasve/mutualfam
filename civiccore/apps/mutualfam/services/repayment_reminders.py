@@ -156,7 +156,7 @@ def auto_verify_pending_repayments(db) -> int:
                 [loan.requester_id, contrib.funder_id],
                 "Devolución auto-verificada",
                 f"La devolución de ${repay.amount_usd} fue auto-verificada por el sistema tras 7 días de inacción.",
-                data={"screen": "Loans", "loan_id": loan.id, "type": "auto_verified"}
+                data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "type": "auto_verified", "action": "auto_verified"}
             )
             notify_org(loan.organization_id, "LOANS_CHANGED", {"loan_id": loan.id})
 
@@ -256,7 +256,7 @@ def check_and_send_repayment_reminders(db, force: bool = False) -> dict:
                 [loan.requester_id], 
                 title, 
                 body, 
-                data={"screen": "Loans", "loan_id": loan.id, "type": "repayment_reminder"}
+                data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "type": "repayment_reminder", "action": "repayment_reminder"}
             )
             loan.last_repayment_reminder_date = today
             db.commit()

@@ -202,9 +202,12 @@ const getColectaFinancialStats = (colecta) => {
   };
 };
 
-export default function FundsScreen({ navigation }) {
+export default function FundsScreen({ navigation, route }) {
   const { activeOrg, loading: orgLoading, isOffline, setIsOffline, retryConnection } = React.useContext(OrgContext);
   const [activeTab, setActiveTab] = useState('colectas'); // 'colectas' | 'periodicos'
+  const [highlightedColectaId, setHighlightedColectaId] = useState(null);
+  const colectasListRef = React.useRef(null);
+  const lastHandledNotifTsRef = React.useRef(null);
   const [currentUser, setCurrentUser] = useState(null);
   const [connectionError, setConnectionError] = useState(false);
   const [retryingFunds, setRetryingFunds] = useState(false);
@@ -236,6 +239,37 @@ export default function FundsScreen({ navigation }) {
   const activeColectas = colectas.filter((c) => !c.gasto_validado && !['completada', 'cancelada'].includes(c.estado));
   const historyColectas = colectas.filter((c) => c.gasto_validado || ['completada', 'cancelada'].includes(c.estado));
   const displayedColectas = colectasFilter === 'active' ? activeColectas : historyColectas;
+
+  // Navegación directa desde notificación push a la colecta específica
+  useEffect(() => {
+    const focusId = route?.params?.focusEntityId;
+    const notifTs = route?.params?._notifTs;
+    if (!focusId || !colectas.length) return;
+    if (notifTs && lastHandledNotifTsRef.current === notifTs) return;
+
+    const target = colectas.find((c) => String(c.id) === String(focusId));
+    if (!target) return;
+
+    if (notifTs) lastHandledNotifTsRef.current = notifTs;
+    setActiveTab('colectas');
+    const isHist = Boolean(target.gasto_validado || ['completada', 'cancelada'].includes(target.estado));
+    const targetFilter = isHist ? 'history' : 'active';
+    setColectasFilter(targetFilter);
+    setHighlightedColectaId(target.id);
+
+    const list = isHist ? historyColectas : activeColectas;
+    const idx = list.findIndex((c) => String(c.id) === String(target.id));
+    if (idx >= 0) {
+      setTimeout(() => {
+        try {
+          colectasListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.1 });
+        } catch (_) {}
+      }, 280);
+    }
+
+    const clearTimer = setTimeout(() => setHighlightedColectaId(null), 7000);
+    return () => clearTimeout(clearTimer);
+  }, [route?.params?.focusEntityId, route?.params?._notifTs, colectas]);
 
   // Visor de Comprobantes de Pago / Gastos
   const [receiptViewerVisible, setReceiptViewerVisible] = useState(false);
@@ -1894,8 +1928,15 @@ export default function FundsScreen({ navigation }) {
     const isStalled = isColectaStalled(item);
     const canPledgeMore = (item.estado === 'propuesta' || item.estado === 'activa') && stats.restanteUsd > 0;
 
+    const isHighlighted = highlightedColectaId !== null && String(highlightedColectaId) === String(item.id);
+
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, isHighlighted && { borderColor: '#38bdf8', borderWidth: 2, backgroundColor: 'rgba(56, 189, 248, 0.08)' }]}>
+        {isHighlighted && (
+          <View style={{ alignSelf: 'flex-start', backgroundColor: 'rgba(56, 189, 248, 0.18)', borderColor: 'rgba(56, 189, 248, 0.45)', borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 8 }}>
+            <Text style={{ color: '#38bdf8', fontSize: 11, fontWeight: '700' }}>🔔 Abierto desde notificación</Text>
+          </View>
+        )}
         {/* Cabecera de la tarjeta */}
         <View style={styles.cardHeader}>
           <View style={{ flex: 1, marginRight: 8 }}>
@@ -2538,6 +2579,12 @@ export default function FundsScreen({ navigation }) {
           <ActivityIndicator size="large" color={theme.accent} style={{ marginTop: 50 }} />
         ) : (
           <FlatList
+            ref={colectasListRef}
+            onScrollToIndexFailed={(info) => {
+              setTimeout(() => {
+                colectasListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
+              }, 200);
+            }}
             data={displayedColectas}
             keyExtractor={(item) => item.id.toString()}
             renderItem={renderColectaCard}

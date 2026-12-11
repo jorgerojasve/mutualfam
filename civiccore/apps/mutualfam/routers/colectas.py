@@ -584,7 +584,8 @@ def create_colecta(
             db,
             other_ids,
             "🐮 Nueva Colecta Familiar",
-            f"{org_member['user'].first_name} propuso la colecta '{nueva_colecta.titulo}' por ${nueva_colecta.monto_meta_usd:,.2f} USD (Bs {meta_ves:,.2f})."
+            f"{org_member['user'].first_name} propuso la colecta '{nueva_colecta.titulo}' por ${nueva_colecta.monto_meta_usd:,.2f} USD (Bs {meta_ves:,.2f}).",
+            data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": nueva_colecta.id, "colecta_id": nueva_colecta.id, "organization_id": nueva_colecta.organization_id, "action": "colecta_created"},
         )
 
     # 3. Notificación WebSocket
@@ -701,7 +702,8 @@ def pledge_commitment(
         db,
         [org_member["user"].id],
         "Aporte Prometido",
-        f"Registraste un aporte de ${pledge_usd:,.2f} USD (Bs {pledge_ves:,.2f}) para '{colecta.titulo}'."
+        f"Registraste un aporte de ${pledge_usd:,.2f} USD (Bs {pledge_ves:,.2f}) para '{colecta.titulo}'.",
+        data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "pledge_created"},
     )
 
     # 2. Si pasó a ACTIVA, notificar a todos los miembros
@@ -721,7 +723,8 @@ def pledge_commitment(
             db,
             member_ids,
             "🎉 ¡Colecta Activada!",
-            f"La colecta '{colecta.titulo}' alcanzó el 100% de su meta. Fecha de cobro: {colecta.fecha_pago}."
+            f"La colecta '{colecta.titulo}' alcanzó el 100% de su meta. Fecha de cobro: {colecta.fecha_pago}.",
+            data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "colecta_activated"},
         )
 
     # 3. Notificación WebSocket
@@ -802,7 +805,8 @@ def cancel_commitment(
                 db,
                 aportantes_afectados_ids,
                 "⚠️ Colecta en espera de aportes",
-                f"Se canceló un compromiso en '{colecta.titulo}'. La colecta volvió a fase de propuesta para completar la meta."
+                f"Se canceló un compromiso en '{colecta.titulo}'. La colecta volvió a fase de propuesta para completar la meta.",
+                data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "colecta_reopened"},
             )
 
         msg_rev = (
@@ -866,7 +870,7 @@ def trigger_payment_notifications(
                 [comp.socio_id],
                 f"🔔 Recordatorio de Pago: {colecta.titulo}",
                 f"Quien gestiona te recuerda tu aporte de ${comp.monto_usd:,.2f} USD (≈ Bs {comp.monto_bs:,.2f} a tasa {tasa_tipo_str.upper()}: {rate_hoy:,.2f}). Por favor realiza tu pago y adjunta el comprobante.",
-                data={"colecta_id": colecta.id, "tipo": "recordatorio_manual"}
+                data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "tipo": "recordatorio_manual", "action": "payment_reminder"}
             )
 
     colecta.ultimo_recordatorio_manual = now
@@ -967,7 +971,8 @@ def confirm_commitment_payment(
                 db,
                 [s.socio_id],
                 "Compromiso liberado",
-                f"La colecta '{colecta.titulo}' ya alcanzó el 100% de la meta. Tu promesa voluntaria de ${s.monto_usd:,.2f} USD ha sido liberada."
+                f"La colecta '{colecta.titulo}' ya alcanzó el 100% de la meta. Tu promesa voluntaria de ${s.monto_usd:,.2f} USD ha sido liberada.",
+                data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "commitment_released"},
             )
 
     db.commit()
@@ -979,7 +984,8 @@ def confirm_commitment_payment(
             db,
             [gestor_id],
             "🕐 Pago Notificado",
-            f"{org_member['user'].first_name} notificó el pago de ${compromiso.monto_usd:,.2f} USD para '{colecta.titulo}'. Pendiente de validación."
+            f"{org_member['user'].first_name} notificó el pago de ${compromiso.monto_usd:,.2f} USD para '{colecta.titulo}'. Pendiente de validación.",
+            data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "payment_notified"},
         )
 
     if is_self:
@@ -1080,7 +1086,8 @@ def verify_commitment_payment(
                 db,
                 [s.socio_id],
                 "Compromiso liberado",
-                f"La colecta '{colecta.titulo}' ya alcanzó el 100% de la meta. Tu promesa voluntaria de ${s.monto_usd:,.2f} USD ha sido liberada."
+                f"La colecta '{colecta.titulo}' ya alcanzó el 100% de la meta. Tu promesa voluntaria de ${s.monto_usd:,.2f} USD ha sido liberada.",
+                data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "commitment_released"},
             )
 
     db.commit()
@@ -1099,7 +1106,8 @@ def verify_commitment_payment(
         db,
         [compromiso.socio_id],
         "Pago verificado",
-        f"{org_member['user'].first_name} confirmó recibir tu aporte de ${compromiso.monto_usd:,.2f} USD para '{colecta.titulo}'."
+        f"{org_member['user'].first_name} confirmó recibir tu aporte de ${compromiso.monto_usd:,.2f} USD para '{colecta.titulo}'.",
+        data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "payment_verified"},
     )
 
     notify_org(colecta.organization_id, "COLECTAS_CHANGED")
@@ -1178,7 +1186,7 @@ def reject_commitment_payment(
         [compromiso.socio_id],
         "⚠️ Pago no recibido en colecta",
         f"Quien gestiona '{colecta.titulo}' indicó que no ha recibido tu pago. Motivo: \"{motivo}\". Tu aporte volvió a estado prometido para que puedas pagar nuevamente.",
-        data={"colecta_id": colecta.id, "compromiso_id": compromiso.id, "tipo": "pago_rechazado"}
+        data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "compromiso_id": compromiso.id, "organization_id": colecta.organization_id, "tipo": "pago_rechazado", "action": "payment_rejected"}
     )
 
     notify_org(colecta.organization_id, "COLECTAS_CHANGED")
@@ -1234,7 +1242,8 @@ def validate_expense(
         db,
         member_ids,
         "✅ Colecta Completada",
-        f"{beneficiario_name} validó el gasto de la colecta '{colecta.titulo}'. ¡Gracias a todos los aportantes!"
+        f"{beneficiario_name} validó el gasto de la colecta '{colecta.titulo}'. ¡Gracias a todos los aportantes!",
+        data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "colecta_completed"},
     )
 
     msg_gasto = (
@@ -1322,7 +1331,8 @@ def cancel_colecta(
         db,
         member_ids,
         "⚠️ Colecta Cancelada por Fuerza Mayor",
-        f"La colecta '{colecta.titulo}' fue cancelada. Motivo: {motivo}.{detalle_devolucion}"
+        f"La colecta '{colecta.titulo}' fue cancelada. Motivo: {motivo}.{detalle_devolucion}",
+        data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "colecta_cancelled"},
     )
 
     msg_cancel = (
@@ -1433,7 +1443,8 @@ def refund_commitment(
         db,
         [primero.socio_id],
         "🔄 Aporte(s) Devuelto(s)",
-        f"Se te ha devuelto tu aporte de {monto_fmt}{count_str} para '{colecta.titulo}' mediante {metodo_str} (Ref: {ref_str or 'N/A'})."
+        f"Se te ha devuelto tu aporte de {monto_fmt}{count_str} para '{colecta.titulo}' mediante {metodo_str} (Ref: {ref_str or 'N/A'}).",
+        data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": colecta.id, "colecta_id": colecta.id, "organization_id": colecta.organization_id, "action": "refund_sent"},
     )
 
     msg_tel = (

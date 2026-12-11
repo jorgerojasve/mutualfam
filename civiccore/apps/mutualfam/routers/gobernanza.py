@@ -113,7 +113,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                     all_user_ids,
                     "🎉 Nuevo Miembro Admitido",
                     f"¡{target_name} ha sido admitido como nuevo miembro de la mutual!",
-                    {"proposal_id": proposal.id}
+                    {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "action": "proposal_approved"}
                 )
             elif proposal.proposal_type == ProposalType.EXPULSION:
                 notify_users(
@@ -121,7 +121,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                     all_user_ids,
                     "⚠️ Expulsión Aprobada",
                     f"{target_name} ha sido expulsado de la mutual.",
-                    {"proposal_id": proposal.id}
+                    {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "action": "expulsion_approved"}
                 )
                 if proposal.target_member_id:
                     motivo_text = f" Motivo: {proposal.content}" if proposal.content else ""
@@ -130,7 +130,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                         [proposal.target_member_id],
                         "⚠️ Membresía Revocada por la Asamblea",
                         f"La asamblea familiar ha aprobado tu expulsión de la mutual.{motivo_text}",
-                        {"proposal_id": proposal.id, "type": "expulsion"}
+                        {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "type": "expulsion", "action": "expelled"}
                     )
         elif proposal.status == ProposalStatus.REJECTED:
             if proposal.proposal_type == ProposalType.MEMBER_ADMISSION:
@@ -142,7 +142,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                     [proposal.author_id],
                     "🚫 Admisión Rechazada",
                     f"La propuesta de ingreso de {target_name} fue rechazada{veto_info}.",
-                    {"proposal_id": proposal.id}
+                    {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "action": "proposal_rejected"}
                 )
             elif proposal.proposal_type == ProposalType.EXPULSION:
                 reason_info = ""
@@ -153,7 +153,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                     all_user_ids,
                     "🛡️ Expulsión Rechazada",
                     f"La propuesta de expulsión de {target_name} fue rechazada{reason_info}. El miembro permanece activo.",
-                    {"proposal_id": proposal.id}
+                    {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "action": "expulsion_rejected"}
                 )
 
         notify_org(oid, "PROPUESTA_RESUELTA", {
@@ -517,7 +517,7 @@ def proponer_ingreso(
             other_user_ids,
             "📥 Debate de Ingreso",
             f"Se propuso el ingreso de {candidate_name}. Tienes {texto_dias} para debatir en asamblea.",
-            {"proposal_id": proposal.id, "type": "member_admission"}
+            {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": org.id, "type": "member_admission", "action": "proposal_created"}
         )
         notify_org(org.id, "PROPUESTA_CREADA", {"proposal_id": proposal.id, "type": "member_admission"})
 
@@ -635,7 +635,7 @@ def proponer_expulsion(
         other_user_ids,
         "⚠️ Propuesta de Expulsión",
         f"Se propuso la expulsión de {target_name}. Inicia período de {texto_dias} para debate y defensa.",
-        {"proposal_id": proposal.id, "type": "expulsion"}
+        {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": org.id, "type": "expulsion", "action": "proposal_created"}
     )
     notify_org(org.id, "PROPUESTA_CREADA", {"proposal_id": proposal.id, "type": "expulsion"})
 
