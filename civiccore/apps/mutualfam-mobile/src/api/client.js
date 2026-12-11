@@ -238,7 +238,11 @@ export const authApi = {
   consultarSolvencia: async (orgId) => {
     const { data } = await apiClient.get(`/membership/organizations/${orgId}/solvencia`);
     return data;
-  }
+  },
+  getPersonalBalance: async (scope = 'active_org') => {
+    const { data } = await apiClient.get(`/membership/me/balance?scope=${encodeURIComponent(scope)}`);
+    return data;
+  },
 };
 
 export const loansApi = {

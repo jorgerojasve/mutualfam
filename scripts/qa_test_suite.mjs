@@ -964,6 +964,123 @@ async function executeTestSuite() {
   });
 
   // ============================================================================
+  // SUITE 12: Balance Personal en Perfil (Préstamos, Colectas y Multimutual)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 12: Balance Personal en Perfil${c.reset}`);
+
+  await runTest('Balance', 'GET /membership/me/balance para usuario sin mutuales retorna 0.00 en los 4 indicadores', async () => {
+    const res = await apiGet('/membership/me/balance', recActiveToken);
+    assert.equal(res.status, 200);
+    assert.equal(res.data.organizations_count, 0);
+    assert.equal(res.data.me_deben.total_usd, 0);
+    assert.equal(res.data.debo.total_usd, 0);
+    assert.equal(res.data.prometi_pagar.total_usd, 0);
+    assert.equal(res.data.por_recibir.total_usd, 0);
+    assert.equal(res.data.net_debt_position_usd, 0);
+  });
+
+  await runTest('Balance', 'Ciclo contable en Préstamos conserva saldos exactos sin doble conteo (Promesa -> Deuda -> Abono -> Saldado)', async () => {
+    const baseBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    const baseFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+
+    // 1. Martín crea préstamo de $40
+    const futureDate = new Date(Date.now() + 10 * 86400000).toISOString().split('T')[0];
+    const loanRes = await apiPost('/loans/', {
+      amount_usd: 40.0,
+      motive: 'Prueba contable Balance Personal',
+      estimated_repayment_date: futureDate,
+      accepted_payment_methods: ['Pago Móvil'],
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(loanRes.status, 200);
+    const balLoanId = loanRes.data.id;
+
+    // 2. Maira promete $40 -> sube prometi_pagar (Maira) y por_recibir (Martín)
+    const pledgeRes = await apiPost(`/loans/${balLoanId}/contribute`, { amount_usd: 40.0 }, ctx.funderToken, ctx.org1Id);
+    assert.equal(pledgeRes.status, 200);
+    const balContribId = pledgeRes.data.contribution_id;
+
+    const afterPledgeFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    const afterPledgeBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    assert.equal(afterPledgeFunder.prometi_pagar.loans_usd, Number((baseFunder.prometi_pagar.loans_usd + 40.0).toFixed(2)));
+    assert.equal(afterPledgeFunder.me_deben.loans_usd, 0);
+    assert.equal(afterPledgeBorrower.por_recibir.loans_usd, Number((baseBorrower.por_recibir.loans_usd + 40.0).toFixed(2)));
+    assert.equal(afterPledgeBorrower.debo.loans_usd, 0);
+
+    // 3. Maira notifica pago -> sigue en prometi_pagar / por_recibir marcado en validación
+    const notifyRes = await apiPost(`/loans/contributions/${balContribId}/notify_payment`, {
+      payment_method: 'Pago Móvil',
+      reference_text: 'BAL-4001',
+    }, ctx.funderToken, ctx.org1Id);
+    assert.equal(notifyRes.status, 200);
+
+    const inValFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    assert.equal(inValFunder.prometi_pagar.in_validation_usd >= 40.0, true);
+
+    // 4. Martín verifica recepción -> pasa de promesas a me_deben ($40) y debo ($40)
+    const verPay = await apiPost(`/loans/contributions/${balContribId}/verify_payment`, null, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(verPay.status, 200);
+
+    const activeDebtFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    const activeDebtBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    assert.equal(activeDebtFunder.prometi_pagar.loans_usd, baseFunder.prometi_pagar.loans_usd);
+    assert.equal(activeDebtFunder.me_deben.loans_usd, 40.0);
+    assert.equal(activeDebtBorrower.por_recibir.loans_usd, baseBorrower.por_recibir.loans_usd);
+    assert.equal(activeDebtBorrower.debo.loans_usd, 40.0);
+
+    // 5. Martín abona parcialmente $15 y Maira verifica -> saldo pendiente baja a $25
+    await apiPost(`/loans/contributions/${balContribId}/repay`, {
+      amount_usd: 15.0,
+      payment_method: 'Pago Móvil',
+      reference_text: 'BAL-REP-15',
+    }, ctx.borrowerToken, ctx.org1Id);
+    const loansMid = (await apiGet('/loans/', ctx.funderToken, ctx.org1Id)).data;
+    const targetMid = loansMid.find((l) => l.id === balLoanId);
+    const rep1Id = targetMid.contributions[0].repayments.find((r) => r.status === 'paid').id;
+    const verRep1 = await apiPost(`/loans/repayments/${rep1Id}/verify`, null, ctx.funderToken, ctx.org1Id);
+    assert.equal(verRep1.status, 200);
+
+    const partialFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    const partialBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    assert.equal(partialFunder.me_deben.loans_usd, 25.0);
+    assert.equal(partialBorrower.debo.loans_usd, 25.0);
+
+    // 6. Martín paga los $25 restantes y Maira verifica -> saldo regresa a $0.00
+    await apiPost(`/loans/contributions/${balContribId}/repay`, {
+      amount_usd: 25.0,
+      payment_method: 'Pago Móvil',
+      reference_text: 'BAL-REP-25',
+    }, ctx.borrowerToken, ctx.org1Id);
+    const loansEnd = (await apiGet('/loans/', ctx.funderToken, ctx.org1Id)).data;
+    const targetEnd = loansEnd.find((l) => l.id === balLoanId);
+    const rep2Id = targetEnd.contributions[0].repayments.find((r) => r.status === 'paid').id;
+    const verRep2 = await apiPost(`/loans/repayments/${rep2Id}/verify`, null, ctx.funderToken, ctx.org1Id);
+    assert.equal(verRep2.status, 200);
+
+    const endFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    const endBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    assert.equal(endFunder.me_deben.loans_usd, 0.0);
+    assert.equal(endBorrower.debo.loans_usd, 0.0);
+  });
+
+  await runTest('Balance', 'Refleja compromisos en Colectas y aísla mutual activa vs consolidado all_orgs', async () => {
+    // En Módulo 9, Maira (funderToken) registró compromiso pendiente en colecta bimoneda de Org 1 gestionada por Fundador
+    const funderOrg1 = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    assert.ok(funderOrg1.prometi_pagar.colectas_usd > 0, 'Debe reflejar compromiso vigente de colecta para aportante');
+
+    const founderOrg1 = (await apiGet('/membership/me/balance?scope=active_org', ctx.founderToken, ctx.org1Id)).data;
+    assert.equal(founderOrg1.organizations_count, 2);
+    assert.ok(founderOrg1.por_recibir.colectas_usd > 0, 'Gestor debe ver por_recibir de colecta en Org 1');
+
+    // En Org 2 (vacía de operaciones), el fundador debe ver 0.00 con scope=active_org
+    const founderOrg2 = (await apiGet('/membership/me/balance?scope=active_org', ctx.founderToken, ctx.org2Id)).data;
+    assert.equal(founderOrg2.por_recibir.total_usd, 0);
+
+    // Con scope=all_orgs desde Org 2, el fundador debe ver el consolidado de ambas mutuales
+    const founderAll = (await apiGet('/membership/me/balance?scope=all_orgs', ctx.founderToken, ctx.org2Id)).data;
+    assert.equal(founderAll.por_recibir.colectas_usd, founderOrg1.por_recibir.colectas_usd);
+  });
+
+  // ============================================================================
   // RESUMEN Y REPORTE FINAL
   // ============================================================================
   console.log(`\n${c.bold}${c.cyan}====================================================================${c.reset}`);

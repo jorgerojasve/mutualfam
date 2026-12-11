@@ -690,3 +690,44 @@ def request_withdrawal(
         "organization_id": org_id,
         "user_id": current_user.id
     }
+
+
+@router.get("/me/balance")
+def get_my_personal_balance(
+    request: Request,
+    scope: str = "active_org",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna el Balance Personal del usuario autenticado (Me deben, Debo, Prometí pagar, Por recibir),
+    con desglose entre Préstamos y Colectas y soporte para mutual activa (`active_org`) o todas (`all_orgs`).
+    """
+    from services.balance_service import compute_user_balance
+
+    norm_scope = "all_orgs" if str(scope).lower().strip() == "all_orgs" else "active_org"
+    raw_org = request.headers.get("X-Organization-ID")
+    org_id: Optional[int] = None
+    if raw_org and str(raw_org).strip().isdigit():
+        org_id = int(str(raw_org).strip())
+
+    # Si pidió active_org pero no envió cabecera válida, usar su primera mutual activa
+    if norm_scope == "active_org" and org_id is None:
+        first_mem = (
+            db.query(OrganizationMembership)
+            .filter(
+                OrganizationMembership.user_id == current_user.id,
+                OrganizationMembership.status == MemberStatus.ACTIVE,
+            )
+            .first()
+        )
+        if first_mem:
+            org_id = first_mem.organization_id
+
+    return compute_user_balance(
+        db=db,
+        user_id=current_user.id,
+        organization_id=org_id,
+        scope=norm_scope,
+    )
+
