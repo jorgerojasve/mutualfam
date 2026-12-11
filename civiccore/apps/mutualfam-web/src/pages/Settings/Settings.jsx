@@ -19,12 +19,13 @@ import {
 } from 'lucide-react';
 import { EnvBadge } from '../../components/Common/EnvBadge';
 import { AccountSecurityCard } from '../../components/Common/AccountSecurityCard';
+import { PersonalBalanceCard } from '../../components/Common/PersonalBalanceCard';
 import { getEnvironmentConfig } from '../../utils/env';
 import { checkForWebUpdate, applyWebUpdate } from '../../utils/versionCheck';
 import packageJson from '../../../package.json';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
-const APP_VERSION = packageJson.version || '1.1.88';
+const APP_VERSION = packageJson.version || '1.1.89';
 
 export default function ProfileAndSettings() {
   const { user, activeOrg, logout, isOffline, loadUser } = useAuthStore();
@@ -147,6 +148,9 @@ export default function ProfileAndSettings() {
           <span>{isOffline ? 'Sin conexión' : 'Conectado'}</span>
         </div>
       </div>
+
+      {/* Tarjeta: Mi Balance Personal (Homologada con Android, primera tarjeta visible) */}
+      <PersonalBalanceCard />
 
       {/* Tarjeta 1: Mi Mutual Activa (Homologada con Android) */}
       <div className="profile-card">

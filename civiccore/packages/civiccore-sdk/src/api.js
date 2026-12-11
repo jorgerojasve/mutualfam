@@ -167,7 +167,8 @@ export const membershipApi = {
   cancelarBaja: () => request('/membership/withdrawal/cancel', { method: 'POST' }),
   estadoBaja: () => request('/membership/withdrawal/status'),
   estadoExpulsion: (memberId) => request(`/membership/expulsion/${memberId}`),
-  obtenerEventosOrganizacion: () => request('/membership/organization/events')
+  obtenerEventosOrganizacion: () => request('/membership/organization/events'),
+  getPersonalBalance: (scope = 'active_org') => request(`/membership/me/balance?scope=${encodeURIComponent(scope)}`),
 };
 
 // ─────────────────────────────────────────────

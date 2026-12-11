@@ -18,6 +18,7 @@ import { unregisterPushNotificationsAsync } from '../services/notifications';
 import { getCurrentAppVersion, checkForAppUpdate } from '../services/appUpdates';
 import UpdateModal from '../components/UpdateModal';
 import AccountSecurityCard from '../components/AccountSecurityCard';
+import PersonalBalanceCard from '../components/PersonalBalanceCard';
 import { getMobileEnvironmentConfig } from '../utils/env';
 import { openSupportEmail, showSupportEmailFallback, SUPPORT_EMAIL } from '../utils/support';
 import { useBetaPhase, showBetaInfoAlert } from '../utils/beta';
@@ -138,6 +139,9 @@ export default function ProfileScreen({ navigation }) {
           </View>
         </View>
       </View>
+
+      {/* Tarjeta: Mi Balance Personal (acceso inmediato debajo del perfil) */}
+      <PersonalBalanceCard navigation={navigation} />
 
       {/* Tarjeta: Mi Mutual Activa */}
       <View style={styles.card}>
