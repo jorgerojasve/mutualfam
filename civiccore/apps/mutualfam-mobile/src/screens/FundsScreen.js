@@ -3046,7 +3046,33 @@ export default function FundsScreen({ navigation }) {
 
                 {/* Selector Bimoneda para Aporte */}
                 <View style={styles.currencySelectorContainer}>
-                  <Text style={styles.inputLabel}>Moneda y Monto a Aportar *</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                    <Text style={[styles.inputLabel, { marginBottom: 0 }]}>Moneda y Monto a Aportar *</Text>
+                    {(() => {
+                      const st = getColectaFinancialStats(targetColecta);
+                      if (!st || st.restanteUsd <= 0) return null;
+                      const fullAmount = pledgeCurrency === 'USD' ? st.restanteUsd : st.restanteUsd * effPledgeRate;
+                      const fullLabel = pledgeCurrency === 'USD' ? `$${formatVE(fullAmount)}` : `Bs ${formatVE(fullAmount)}`;
+                      return (
+                        <TouchableOpacity
+                          onPress={() => setPledgeAmount(formatVE(fullAmount))}
+                          activeOpacity={0.75}
+                          style={{
+                            backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                            borderColor: 'rgba(56, 189, 248, 0.45)',
+                            borderWidth: 1,
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 8,
+                          }}
+                        >
+                          <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '700' }}>
+                            Prometer todo ({fullLabel})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })()}
+                  </View>
                   <View style={styles.toggleContainer}>
                     <TouchableOpacity 
                       style={[styles.toggleBtn, pledgeCurrency === 'USD' && [styles.toggleBtnActive, { backgroundColor: theme.accent }]]}

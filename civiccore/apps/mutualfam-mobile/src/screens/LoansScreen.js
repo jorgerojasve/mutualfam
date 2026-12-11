@@ -1603,13 +1603,44 @@ export default function LoansScreen({ navigation }) {
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Prometer Aporte 🤝</Text>
             <Text style={{color: '#94a3b8', marginBottom: 5}}>Vas a prometer un aporte para: {selectedLoan?.requester_name}</Text>
-            {selectedLoan && (
-              <Text style={{color: '#38bdf8', fontSize: 13, fontWeight: '600', marginBottom: 15}}>
-                Faltan por fondear: ${Math.max(0, selectedLoan.amount_usd - ((selectedLoan.amount_pledged || 0) + (selectedLoan.amount_paid || 0) + (selectedLoan.amount_verified || 0))).toFixed(2)} (de ${selectedLoan.amount_usd})
-              </Text>
-            )}
-            
-            <Text style={styles.label}>Monto a prometer (USD)</Text>
+            {selectedLoan && (() => {
+              const remainingUsd = Math.max(
+                0,
+                selectedLoan.amount_usd -
+                  ((selectedLoan.amount_pledged || 0) +
+                    (selectedLoan.amount_paid || 0) +
+                    (selectedLoan.amount_verified || 0))
+              );
+              const remainingStr = remainingUsd.toFixed(2);
+              return (
+                <>
+                  <Text style={{color: '#38bdf8', fontSize: 13, fontWeight: '600', marginBottom: 12}}>
+                    Faltan por fondear: ${remainingStr} (de ${selectedLoan.amount_usd})
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <Text style={[styles.label, { marginBottom: 0 }]}>Monto a prometer (USD)</Text>
+                    {remainingUsd > 0 && (
+                      <TouchableOpacity
+                        onPress={() => setPledgeAmount(remainingStr)}
+                        activeOpacity={0.75}
+                        style={{
+                          backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                          borderColor: 'rgba(56, 189, 248, 0.45)',
+                          borderWidth: 1,
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 8,
+                        }}
+                      >
+                        <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '700' }}>
+                          Prometer todo (${remainingStr})
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </>
+              );
+            })()}
             <TextInput style={styles.input} keyboardType="numeric" value={pledgeAmount} onChangeText={setPledgeAmount} placeholder="Ej: 50" placeholderTextColor="#475569" />
             
             <View style={styles.modalActions}>

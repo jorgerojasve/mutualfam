@@ -2306,6 +2306,33 @@ export default function FundsDashboard() {
                   </button>
                 </div>
 
+                {(() => {
+                  const st = getColectaFinancialStats(targetColecta);
+                  if (!st || st.restanteUsd <= 0) return null;
+                  const fullAmount = pledgeCurrency === 'USD' ? st.restanteUsd : st.restanteUsd * effPledgeRate;
+                  const fullLabel = pledgeCurrency === 'USD' ? `$${formatVE(fullAmount)}` : `Bs ${formatVE(fullAmount)}`;
+                  return (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setPledgeAmount(formatVE(fullAmount))}
+                        style={{
+                          backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                          border: '1px solid rgba(56, 189, 248, 0.45)',
+                          color: '#38bdf8',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Prometer todo ({fullLabel})
+                      </button>
+                    </div>
+                  );
+                })()}
+
                 <div style={{ position: 'relative' }}>
                   <span style={{
                     position: 'absolute',
