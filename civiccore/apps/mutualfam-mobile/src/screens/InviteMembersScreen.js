@@ -13,6 +13,19 @@ import theme from '../utils/theme';
 
 export default function InviteMembersScreen({ navigation, route }) {
   const [activeTab, setActiveTab] = useState('miembros'); // 'miembros' | 'asamblea'
+  const [focusProposalId, setFocusProposalId] = useState(null);
+  const [focusProposalTs, setFocusProposalTs] = useState(null);
+
+  useEffect(() => {
+    const focusId = route?.params?.focusEntityId;
+    const focusType = route?.params?.focusEntityType;
+    const notifTs = route?.params?._notifTs;
+    if (focusId && (!focusType || focusType === 'proposal')) {
+      setActiveTab('asamblea');
+      setFocusProposalId(focusId);
+      setFocusProposalTs(notifTs || Date.now());
+    }
+  }, [route?.params?.focusEntityId, route?.params?.focusEntityType, route?.params?._notifTs]);
   const [loading, setLoading] = useState(true);
   const [orgData, setOrgData] = useState(null);
   const [timeLeft, setTimeLeft] = useState('');
@@ -419,7 +432,7 @@ export default function InviteMembersScreen({ navigation, route }) {
           </ScrollView>
         ) : (
           <View style={{ flex: 1, marginTop: 4 }}>
-            <AssemblyScreen embedded={true} />
+            <AssemblyScreen embedded={true} focusProposalId={focusProposalId} focusProposalTs={focusProposalTs} />
           </View>
         )
       ) : (

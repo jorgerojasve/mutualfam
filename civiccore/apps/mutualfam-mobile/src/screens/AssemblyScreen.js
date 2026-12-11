@@ -31,7 +31,8 @@ import { getErrorMessage, isNetworkError } from '../utils/errors';
 import theme from '../utils/theme';
 import { OfflineEmptyState, OfflineNotice } from '../components/OfflineNotice';
 
-export default function AssemblyScreen({ embedded = false }) {
+export default function AssemblyScreen({ embedded = false, focusProposalId = null, focusProposalTs = null }) {
+  const lastHandledProposalTsRef = React.useRef(null);
   const { activeOrg, loading: orgLoading, isOffline, setIsOffline, retryConnection } = React.useContext(OrgContext);
   const [currentUser, setCurrentUser] = useState(null);
   const [connectionError, setConnectionError] = useState(false);
@@ -562,6 +563,17 @@ export default function AssemblyScreen({ embedded = false }) {
       setLoadingDetail(false);
     }
   };
+
+  // Abrir detalle automáticamente si el usuario llegó desde una notificación push
+  useEffect(() => {
+    if (!focusProposalId || !proposals.length) return;
+    if (focusProposalTs && lastHandledProposalTsRef.current === focusProposalTs) return;
+    const target = proposals.find((p) => String(p.id) === String(focusProposalId));
+    if (target) {
+      if (focusProposalTs) lastHandledProposalTsRef.current = focusProposalTs;
+      openProposalDetail(target);
+    }
+  }, [focusProposalId, focusProposalTs, proposals]);
 
   // Abrir modal de Proponer Ingreso con validación de límite
   const handleOpenIngresoModal = () => {

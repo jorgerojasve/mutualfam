@@ -118,6 +118,99 @@ export async function registerForPushNotificationsAsync() {
 }
 
 /**
+ * Normaliza los datos (`data`) de una notificación push para determinar
+ * a qué pestaña, mutual y registro específico debe navegar la app.
+ */
+export function parseNotificationTarget(response) {
+  const content = response?.notification?.request?.content;
+  const data = content?.data;
+  if (!data || typeof data !== 'object') return null;
+
+  const rawOrgId = data.organization_id ?? data.org_id ?? null;
+  const organizationId = rawOrgId !== null && rawOrgId !== undefined && rawOrgId !== '' ? Number(rawOrgId) : null;
+  const action = data.action || data.type || data.tipo || null;
+  const identifier = response?.notification?.request?.identifier || null;
+
+  let entityType = data.entity_type || null;
+  let entityId = data.entity_id ?? null;
+  let tab = data.tab || null;
+
+  if (data.loan_id !== undefined && data.loan_id !== null) {
+    entityType = 'loan';
+    entityId = Number(data.loan_id);
+    tab = 'Préstamos';
+  } else if (data.colecta_id !== undefined && data.colecta_id !== null) {
+    entityType = 'colecta';
+    entityId = Number(data.colecta_id);
+    tab = 'Fondos';
+  } else if (data.proposal_id !== undefined && data.proposal_id !== null) {
+    entityType = 'proposal';
+    entityId = Number(data.proposal_id);
+    tab = 'Familia';
+  } else if (!tab && data.screen) {
+    const s = String(data.screen).toLowerCase();
+    if (s.includes('loan') || s.includes('prest')) tab = 'Préstamos';
+    else if (s.includes('fund') || s.includes('colect')) tab = 'Fondos';
+    else if (s.includes('fam') || s.includes('gob') || s.includes('asamb')) tab = 'Familia';
+  }
+
+  if (!tab) return null;
+
+  return {
+    tab,
+    entityType,
+    entityId: entityId !== null && entityId !== undefined ? Number(entityId) : null,
+    organizationId: Number.isFinite(organizationId) ? organizationId : null,
+    action,
+    identifier,
+  };
+}
+
+/**
+ * Suscribe un callback al toque de notificaciones en Android/iOS cubriendo:
+ *  - App en primer plano / segundo plano (addNotificationResponseReceivedListener)
+ *  - App cerrada por completo / cold start (getLastNotificationResponseAsync)
+ */
+export function subscribeToNotificationResponses(onTarget) {
+  const Notifications = getNotificationsModule();
+  if (!Notifications || typeof onTarget !== 'function') {
+    return () => {};
+  }
+
+  const handledIds = new Set();
+  const handleResponse = (response) => {
+    if (!response) return;
+    const id = response?.notification?.request?.identifier;
+    if (id && handledIds.has(id)) return;
+    const target = parseNotificationTarget(response);
+    if (!target) return;
+    if (id) handledIds.add(id);
+    onTarget(target);
+  };
+
+  // 1. Cold start (app lanzada desde notificación cuando estaba cerrada)
+  if (typeof Notifications.getLastNotificationResponseAsync === 'function') {
+    Notifications.getLastNotificationResponseAsync()
+      .then((lastResponse) => {
+        if (lastResponse) handleResponse(lastResponse);
+      })
+      .catch(() => {});
+  }
+
+  // 2. App abierta o en segundo plano
+  const subscription =
+    typeof Notifications.addNotificationResponseReceivedListener === 'function'
+      ? Notifications.addNotificationResponseReceivedListener(handleResponse)
+      : null;
+
+  return () => {
+    if (subscription && typeof subscription.remove === 'function') {
+      subscription.remove();
+    }
+  };
+}
+
+/**
  * Desregistra el token del backend al cerrar sesión.
  */
 export async function unregisterPushNotificationsAsync() {

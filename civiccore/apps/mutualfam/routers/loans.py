@@ -153,7 +153,13 @@ def create_loan_request(
         OrganizationMembership.user_id != org_member["user"].id
     ).all()
     member_ids = [m.user_id for m in members]
-    notify_users(db, member_ids, "Nueva solicitud de préstamo", f"{org_member['user'].first_name} solicitó ${loan.amount_usd} para {loan.motive}")
+    notify_users(
+        db,
+        member_ids,
+        "Nueva solicitud de préstamo",
+        f"{org_member['user'].first_name} solicitó ${loan.amount_usd} para {loan.motive}",
+        data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "action": "loan_created"},
+    )
 
     requester_config = db.query(UserPaymentConfig).filter(UserPaymentConfig.user_id == org_member["user"].id).first()
     
@@ -430,7 +436,13 @@ def contribute_to_loan(
     
     notify_org(org_member["organization"].id, "LOANS_CHANGED")
     
-    notify_users(db, [loan.requester_id], "Nuevo aporte prometido", f"{org_member['user'].first_name} prometió aportar ${contrib.amount_usd} a tu préstamo.")
+    notify_users(
+        db,
+        [loan.requester_id],
+        "Nuevo aporte prometido",
+        f"{org_member['user'].first_name} prometió aportar ${contrib.amount_usd} a tu préstamo.",
+        data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "action": "pledge_created"},
+    )
     
     return {"message": "Aporte prometido exitosamente", "contribution_id": new_contrib.id}
 
@@ -535,7 +547,13 @@ def notify_payment(
     
     loan = db.query(LoanRequest).filter(LoanRequest.id == contrib.loan_request_id).first()
     if loan:
-        notify_users(db, [loan.requester_id], "Pago notificado", f"{org_member['user'].first_name} ha notificado el pago de ${contrib.amount_usd}.")
+        notify_users(
+            db,
+            [loan.requester_id],
+            "Pago notificado",
+            f"{org_member['user'].first_name} ha notificado el pago de ${contrib.amount_usd}.",
+            data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "action": "payment_notified"},
+        )
         
     return {"message": "Pago notificado exitosamente"}
 
@@ -567,7 +585,13 @@ def verify_payment(
     
     notify_org(org_member["organization"].id, "LOANS_CHANGED")
     
-    notify_users(db, [contrib.funder_id], "Pago verificado", f"{org_member['user'].first_name} confirmó recibir tu aporte de ${contrib.amount_usd}.")
+    notify_users(
+        db,
+        [contrib.funder_id],
+        "Pago verificado",
+        f"{org_member['user'].first_name} confirmó recibir tu aporte de ${contrib.amount_usd}.",
+        data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": contrib.loan_request_id, "loan_id": contrib.loan_request_id, "organization_id": org_member["organization"].id, "action": "payment_verified"},
+    )
     
     return {"message": "Pago verificado exitosamente"}
 
@@ -620,7 +644,7 @@ def reject_contribution_payment(
         [contrib.funder_id],
         "⚠️ Pago de aporte no recibido",
         f"{org_member['user'].first_name} indicó que no recibió tu aporte de ${contrib.amount_usd}. Motivo: \"{motivo}\". Puedes notificar el pago nuevamente.",
-        data={"screen": "Loans", "loan_id": loan.id, "type": "payment_rejected"}
+        data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "type": "payment_rejected", "action": "payment_rejected"}
     )
     notify_org(org_member["organization"].id, "LOANS_CHANGED", {"loan_id": loan.id})
     return {"message": "Pago rechazado exitosamente"}
@@ -737,7 +761,13 @@ def notify_return_payment(
     
     notify_org(org_member["organization"].id, "LOANS_CHANGED")
     
-    notify_users(db, [contrib.funder_id], "Devolución notificada", f"{org_member['user'].first_name} reportó la devolución de ${repay.amount_usd}.")
+    notify_users(
+        db,
+        [contrib.funder_id],
+        "Devolución notificada",
+        f"{org_member['user'].first_name} reportó la devolución de ${repay.amount_usd}.",
+        data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": contrib.loan_request_id, "loan_id": contrib.loan_request_id, "organization_id": org_member["organization"].id, "action": "repayment_notified"},
+    )
     
     return {"message": "Devolución notificada exitosamente"}
 
@@ -816,11 +846,23 @@ def verify_return_payment(
         db.commit()
         msg = f"🎉 <b>¡Préstamo Saldado!</b>\n\n👤 El préstamo de {loan.amount_usd} de la mutual ha sido devuelto en su totalidad."
         send_telegram_notification(msg)
-        notify_users(db, [loan.requester_id], "Préstamo saldado", f"Tu préstamo de ${loan.amount_usd} ha sido saldado en su totalidad.")
+        notify_users(
+            db,
+            [loan.requester_id],
+            "Préstamo saldado",
+            f"Tu préstamo de ${loan.amount_usd} ha sido saldado en su totalidad.",
+            data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "action": "loan_repaid"},
+        )
     else:
         msg = f"👍 <b>¡Devolución Verificada!</b>\n\n👤 {org_member['user'].first_name} confirmó recibir <b>${repay.amount_usd}</b>."
         send_telegram_notification(msg)
-        notify_users(db, [loan.requester_id], "Devolución verificada", f"{org_member['user'].first_name} confirmó recibir tu devolución de ${repay.amount_usd}.")
+        notify_users(
+            db,
+            [loan.requester_id],
+            "Devolución verificada",
+            f"{org_member['user'].first_name} confirmó recibir tu devolución de ${repay.amount_usd}.",
+            data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "action": "repayment_verified"},
+        )
     
     notify_org(loan.organization_id, "LOANS_CHANGED", {"loan_id": loan.id})
     return {"message": "Devolución verificada exitosamente"}
@@ -890,7 +932,7 @@ def reject_return_payment(
             [loan.requester_id],
             "⚠️ Devolución no recibida",
             f"{org_member['user'].first_name} indicó que no recibió la devolución de ${repay.amount_usd}. Motivo: \"{motivo}\". Por favor verifica tus datos de pago.",
-            data={"screen": "Loans", "loan_id": loan.id, "type": "repayment_rejected"}
+            data={"tab": "Préstamos", "screen": "Loans", "entity_type": "loan", "entity_id": loan.id, "loan_id": loan.id, "organization_id": loan.organization_id, "type": "repayment_rejected", "action": "repayment_rejected"}
         )
         notify_org(loan.organization_id, "LOANS_CHANGED", {"loan_id": loan.id})
 
