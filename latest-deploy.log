@@ -1,0 +1,120 @@
+f9fd7531-677d-5cea-8de7-2fbdf5ed5a84@tokens.fly.io
+==> Verifying app config
+Validating fly.qa.toml
+[32m✓[0m Configuration is valid
+--> Verified app config
+==> Building image
+
+WARN Build context is 220 MB across 690 files. It is uploaded to the builder on
+     every deploy, and a large context can make builds noticeably slower.
+     Largest paths in the context:
+       .git/       210 MB
+       civiccore/  9.3 MB
+     If some of these don't need to be in the image, add them to .dockerignore:
+     https://docs.docker.com/build/concepts/context/#dockerignore-files
+     (disable with --build-context-warn-size 0)
+Waiting for depot builder...
+
+==> Building image with Depot
+--> build:  (​)
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile:
+#1 transferring dockerfile: 1.09kB 0.2s done
+#1 DONE 0.2s
+
+#2 [internal] load metadata for docker.io/library/python:3.11-slim
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 273B 0.2s
+#3 transferring context: 273B 0.2s done
+#3 DONE 0.2s
+
+#4 [1/9] FROM docker.io/library/python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+#4 resolve docker.io/library/python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 655.16kB 0.6s done
+#5 DONE 0.6s
+
+#6 [6/9] COPY civiccore/backend /civiccore_backend
+#6 CACHED
+
+#7 [4/9] COPY civiccore/backend/requirements.txt /app/requirements.txt
+#7 CACHED
+
+#8 [2/9] WORKDIR /app
+#8 CACHED
+
+#9 [3/9] RUN apt-get update && apt-get install -y --no-install-recommends     sqlite3     && rm -rf /var/lib/apt/lists/*
+#9 CACHED
+
+#10 [5/9] RUN grep -v "\-e " /app/requirements.txt > /app/req_prod.txt && pip install --no-cache-dir -r /app/req_prod.txt
+#10 CACHED
+
+#11 [7/9] RUN pip install --no-cache-dir /civiccore_backend
+#11 CACHED
+
+#12 [8/9] COPY civiccore/apps/mutualfam /app
+#12 DONE 0.0s
+
+#13 [9/9] RUN mkdir -p /app/data
+#13 DONE 0.1s
+
+#14 exporting to image
+#14 exporting layers 0.1s done
+#14 exporting manifest sha256:ba345f9089eef77815396ebd77cc584fba9d32a21c79f8e98443e942acc571ca done
+#14 exporting config sha256:69deb8109e649897a02570bf4259e427a5a45953c877859caff69256b7607945 done
+#14 pushing layers for registry.fly.io/mutualfam-qa-backend:deployment-01M9PHGZF3QHT74HKZ3N306ND1@sha256:ba345f9089eef77815396ebd77cc584fba9d32a21c79f8e98443e942acc571ca
+#14 pushing layer sha256:69deb8109e649897a02570bf4259e427a5a45953c877859caff69256b7607945
+#14 pushing layer sha256:826cdd45f4692e030bb8b67ea14ed3e585b37cd724b472fd67cba8936425df64
+#14 pushing layer sha256:2b07f72d9b868fe07023be50846b9ccb008f846a32bc7b4f00109f42d4a25e4b
+#14 pushing layer sha256:ff84ed18feaa96f0ad0391526bd5c9645872d37dce69ef6d15e326b9c4d6cb04
+#14 pushing layer sha256:58d53a2870d8c5591a392038f7c5c7b56f8044cb615ca1f500fcfe056db520fe
+#14 pushing layer sha256:2d092d8ecc3a9e701221ecd047c54b0b44575f4088e933a985eb01f707d5b2c9
+#14 pushing layer sha256:2f123b1a8b46284dccddc0ddfce238fb5aabebce870d1840903ad18d862d8f20
+#14 pushing layer sha256:408abea81e61c55b1f82a7c8125455624bbf82ad1dfc6fc69643e1676af7d960
+#14 pushing layer sha256:7dff0d67796eb8f2c78ed39ec22eb93f704822cca913f80599d8d3fbe5936373
+#14 pushing layer sha256:ac9f748384a90ba674a64fcc64fb1a1937b425b6d4a232a5457ffca30b6b8fd3
+#14 pushing layer sha256:09e0e4b52de929e1143b497c81bc89e30bc607a4d2725c4996f89bcbad4aae6d
+#14 pushing layer sha256:386397518e6334c2dd5f7fce3b0acc5b5441ca5b7cdbeda6e903a59b7a6b2aac
+#14 pushing layer sha256:c27a974323952a1ab0843f316a0aa4ad1cc8dc3ba1d608f3ced67c9a9b72e8b8
+#14 pushing layer sha256:2f123b1a8b46284dccddc0ddfce238fb5aabebce870d1840903ad18d862d8f20 0.1s done
+#14 pushing layer sha256:408abea81e61c55b1f82a7c8125455624bbf82ad1dfc6fc69643e1676af7d960 0.4s done
+#14 pushing layer sha256:ff84ed18feaa96f0ad0391526bd5c9645872d37dce69ef6d15e326b9c4d6cb04 0.6s done
+#14 pushing layer sha256:09e0e4b52de929e1143b497c81bc89e30bc607a4d2725c4996f89bcbad4aae6d 0.7s done
+#14 pushing layer sha256:2b07f72d9b868fe07023be50846b9ccb008f846a32bc7b4f00109f42d4a25e4b 0.8s done
+#14 pushing layer sha256:7dff0d67796eb8f2c78ed39ec22eb93f704822cca913f80599d8d3fbe5936373 0.8s done
+#14 pushing layer sha256:386397518e6334c2dd5f7fce3b0acc5b5441ca5b7cdbeda6e903a59b7a6b2aac 1.0s done
+#14 pushing layer sha256:58d53a2870d8c5591a392038f7c5c7b56f8044cb615ca1f500fcfe056db520fe 1.0s done
+#14 pushing layer sha256:2d092d8ecc3a9e701221ecd047c54b0b44575f4088e933a985eb01f707d5b2c9 1.0s done
+#14 pushing layer sha256:c27a974323952a1ab0843f316a0aa4ad1cc8dc3ba1d608f3ced67c9a9b72e8b8 1.0s done
+#14 pushing layer sha256:826cdd45f4692e030bb8b67ea14ed3e585b37cd724b472fd67cba8936425df64 2.4s done
+#14 pushing layer sha256:ac9f748384a90ba674a64fcc64fb1a1937b425b6d4a232a5457ffca30b6b8fd3 2.5s done
+#14 pushing layers for registry.fly.io/mutualfam-qa-backend:deployment-01M9PHGZF3QHT74HKZ3N306ND1@sha256:ba345f9089eef77815396ebd77cc584fba9d32a21c79f8e98443e942acc571ca 3.0s done
+#14 pushing layer sha256:69deb8109e649897a02570bf4259e427a5a45953c877859caff69256b7607945 3.0s done
+#14 pushing manifest for registry.fly.io/mutualfam-qa-backend:deployment-01M9PHGZF3QHT74HKZ3N306ND1@sha256:ba345f9089eef77815396ebd77cc584fba9d32a21c79f8e98443e942acc571ca
+#14 pushing manifest for registry.fly.io/mutualfam-qa-backend:deployment-01M9PHGZF3QHT74HKZ3N306ND1@sha256:ba345f9089eef77815396ebd77cc584fba9d32a21c79f8e98443e942acc571ca 0.6s done
+#14 DONE 3.7s
+--> Build Summary:  (​)
+[38;5;252m--> Building image done[0m
+image: registry.fly.io/mutualfam-qa-backend:deployment-01M9PHGZF3QHT74HKZ3N306ND1
+image size: 63 MB
+
+Watch your deployment at https://fly.io/apps/mutualfam-qa-backend/monitoring
+
+Updating existing machines in 'mutualfam-qa-backend' with rolling strategy
+> Acquiring lease for 85777d2b516198
+> Acquired lease for 85777d2b516198
+> Updating machine config for 85777d2b516198
+> Updating 85777d2b516198 [app]
+> Updated machine config for 85777d2b516198
+✔ Machine 85777d2b516198 is now in a good state
+> Clearing lease for 85777d2b516198
+✔ Cleared lease for 85777d2b516198
+Checking DNS configuration for mutualfam-qa-backend.fly.dev
+✓ DNS configuration verified
+
+Visit your newly deployed app at https://mutualfam-qa-backend.fly.dev/
+
