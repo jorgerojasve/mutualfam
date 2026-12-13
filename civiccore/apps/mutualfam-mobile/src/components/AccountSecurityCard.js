@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -28,6 +28,16 @@ export default function AccountSecurityCard({ user, isOffline, onUserUpdated }) 
   const [newEmail, setNewEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [targetEmailLabel, setTargetEmailLabel] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState('');
+  const [deliveryWarning, setDeliveryWarning] = useState('');
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
 
   // Change password state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -47,6 +57,9 @@ export default function AccountSecurityCard({ user, isOffline, onUserUpdated }) 
     setNewPassword('');
     setConfirmPassword('');
     setEmailStep(1);
+    setResendCooldown(0);
+    setResendNotice('');
+    setDeliveryWarning('');
   };
 
   const openVerifyEmail = async () => {
@@ -55,10 +68,16 @@ export default function AccountSecurityCard({ user, isOffline, onUserUpdated }) 
       return;
     }
     setLoading(true);
+    setResendNotice('');
+    setDeliveryWarning('');
     try {
-      await authApi.sendEmailVerification(null);
+      const res = await authApi.sendEmailVerification(null);
       setTargetEmailLabel(user?.email || '');
       setEmailStep(2);
+      setResendCooldown(Number(res?.cooldown_seconds || 60));
+      if (res?.email_sent === false) {
+        setDeliveryWarning(res?.message || 'El servicio de envío de correos aún no está configurado en el servidor.');
+      }
       setActiveModal('verify_email');
     } catch (err) {
       Alert.alert('No se pudo enviar el código', getErrorMessage(err));
@@ -75,6 +94,9 @@ export default function AccountSecurityCard({ user, isOffline, onUserUpdated }) 
     setNewEmail('');
     setOtpCode('');
     setEmailStep(1);
+    setResendCooldown(0);
+    setResendNotice('');
+    setDeliveryWarning('');
     setActiveModal('change_email');
   };
 
@@ -86,14 +108,42 @@ export default function AccountSecurityCard({ user, isOffline, onUserUpdated }) 
       return;
     }
     setLoading(true);
+    setResendNotice('');
+    setDeliveryWarning('');
     try {
-      await authApi.sendEmailVerification(clean);
+      const res = await authApi.sendEmailVerification(clean);
       setTargetEmailLabel(clean);
       setEmailStep(2);
+      setResendCooldown(Number(res?.cooldown_seconds || 60));
+      if (res?.email_sent === false) {
+        setDeliveryWarning(res?.message || 'El servicio de envío de correos aún no está configurado en el servidor.');
+      }
     } catch (err) {
       Alert.alert('Error', getErrorMessage(err));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendEmailOtp = async () => {
+    if (resendCooldown > 0 || resending || loading) return;
+    setResending(true);
+    setResendNotice('');
+    setDeliveryWarning('');
+    try {
+      const res = await authApi.sendEmailVerification(
+        activeModal === 'change_email' ? targetEmailLabel : null
+      );
+      setResendCooldown(Number(res?.cooldown_seconds || 60));
+      if (res?.email_sent === false) {
+        setDeliveryWarning(res?.message || 'El servicio de envío de correos aún no está configurado en el servidor.');
+      } else {
+        setResendNotice('Se reenvió un nuevo código a tu correo.');
+      }
+    } catch (err) {
+      Alert.alert('No se pudo reenviar', getErrorMessage(err));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -323,8 +373,17 @@ export default function AccountSecurityCard({ user, isOffline, onUserUpdated }) 
                 ) : (
                   <View>
                     <Text style={styles.modalDesc}>
-                      Enviamos un código de 6 dígitos a <Text style={{ color: '#f8fafc', fontWeight: '700' }}>{targetEmailLabel}</Text>. Ingrésalo aquí:
+                      Enviamos un código de 6 dígitos a <Text style={{ color: '#f8fafc', fontWeight: '700' }}>{targetEmailLabel}</Text>. Ingrésalo aquí (revisa también Spam o Promociones):
                     </Text>
+                    {deliveryWarning ? (
+                      <View style={styles.warnBox}>
+                        <Ionicons name="warning-outline" size={16} color="#fbbf24" style={{ marginRight: 6, marginTop: 1 }} />
+                        <Text style={styles.warnBoxText}>{deliveryWarning}</Text>
+                      </View>
+                    ) : null}
+                    {resendNotice ? (
+                      <Text style={styles.resendNoticeText}>✓ {resendNotice}</Text>
+                    ) : null}
                     <TextInput
                       style={[styles.input, styles.otpInput]}
                       placeholder="000000"
@@ -341,6 +400,39 @@ export default function AccountSecurityCard({ user, isOffline, onUserUpdated }) 
                     >
                       {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Confirmar código</Text>}
                     </TouchableOpacity>
+
+                    <View style={styles.resendRow}>
+                      <TouchableOpacity
+                        onPress={handleResendEmailOtp}
+                        disabled={resendCooldown > 0 || resending || loading}
+                        style={[
+                          styles.resendBtn,
+                          (resendCooldown > 0 || resending) && styles.resendBtnDisabled,
+                        ]}
+                        activeOpacity={0.75}
+                      >
+                        {resending ? (
+                          <ActivityIndicator size="small" color="#38bdf8" style={{ marginRight: 6 }} />
+                        ) : (
+                          <Ionicons
+                            name="refresh-outline"
+                            size={15}
+                            color={resendCooldown > 0 ? '#64748b' : '#38bdf8'}
+                            style={{ marginRight: 6 }}
+                          />
+                        )}
+                        <Text
+                          style={[
+                            styles.resendBtnText,
+                            resendCooldown > 0 && { color: '#64748b' },
+                          ]}
+                        >
+                          {resendCooldown > 0
+                            ? `Reenviar código en ${resendCooldown}s`
+                            : 'Reenviar código'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 )
               )}
@@ -609,6 +701,52 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 15,
+  },
+  warnBox: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.4)',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 12,
+  },
+  warnBoxText: {
+    flex: 1,
+    color: '#fde68a',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  resendNoticeText: {
+    color: '#34d399',
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  resendRow: {
+    marginTop: 12,
+    alignItems: 'center',
+  },
+  resendBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    backgroundColor: 'rgba(56, 189, 248, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.30)',
+  },
+  resendBtnDisabled: {
+    backgroundColor: 'rgba(148, 163, 184, 0.08)',
+    borderColor: 'rgba(148, 163, 184, 0.18)',
+  },
+  resendBtnText: {
+    color: '#38bdf8',
+    fontSize: 13,
+    fontWeight: '600',
   },
   prefixGroup: {
     flexDirection: 'row',

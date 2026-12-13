@@ -447,12 +447,19 @@ def send_email_verification(
     purpose = "email_change" if is_change else "email_verify"
     bypass = is_qa_environment() and request.headers.get("X-Bypass-Rate-Limit") == "true"
     _check_otp_rate_limit(db, current_user.id, purpose, bypass_cooldown=bypass)
-    _issue_and_send_otp(db, current_user, purpose, target_email, _client_ip(request))
+    delivery = _issue_and_send_otp(db, current_user, purpose, target_email, _client_ip(request))
+    sent = bool(delivery.get("sent"))
 
     return {
-        "message": f"Enviamos un código de 6 dígitos a {_mask_email(target_email)}. Revisa tu bandeja o carpeta de Spam.",
+        "message": (
+            f"Enviamos un código de 6 dígitos a {_mask_email(target_email)}. Revisa tu bandeja o carpeta de Spam."
+            if sent
+            else "Se generó el código, pero el servicio de envío de correos aún no está configurado en el servidor."
+        ),
         "target_email": target_email,
         "purpose": purpose,
+        "email_sent": sent,
+        "cooldown_seconds": OTP_RESEND_COOLDOWN_SECONDS,
     }
 
 

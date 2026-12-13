@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { authApi } from '@civiccore/sdk';
 import {
@@ -23,6 +23,15 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
   const [newEmail, setNewEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [targetEmailLabel, setTargetEmailLabel] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+  const [deliveryWarning, setDeliveryWarning] = useState('');
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
 
   // Change password
   const [currentPassword, setCurrentPassword] = useState('');
@@ -40,22 +49,30 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
     setActiveModal(null);
     setError('');
     setSuccessMsg('');
+    setDeliveryWarning('');
     setOtpCode('');
     setNewEmail('');
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
     setEmailStep(1);
+    setResendCooldown(0);
   };
 
   const openVerifyEmail = async () => {
     if (isOffline) return;
     setError('');
+    setSuccessMsg('');
+    setDeliveryWarning('');
     setLoading(true);
     try {
-      await authApi.sendEmailVerification(null);
+      const res = await authApi.sendEmailVerification(null);
       setTargetEmailLabel(user?.email || '');
       setEmailStep(2);
+      setResendCooldown(Number(res?.cooldown_seconds || 60));
+      if (res?.email_sent === false) {
+        setDeliveryWarning(res?.message || 'El servicio de envío de correos aún no está configurado en el servidor.');
+      }
       setActiveModal('verify_email');
     } catch (err) {
       setError(extractErr(err));
@@ -68,6 +85,7 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
   const handleSendChangeEmailOtp = async (e) => {
     e.preventDefault();
     setError('');
+    setDeliveryWarning('');
     const clean = newEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
       setError('Ingresa un correo electrónico válido.');
@@ -75,13 +93,40 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
     }
     setLoading(true);
     try {
-      await authApi.sendEmailVerification(clean);
+      const res = await authApi.sendEmailVerification(clean);
       setTargetEmailLabel(clean);
       setEmailStep(2);
+      setResendCooldown(Number(res?.cooldown_seconds || 60));
+      if (res?.email_sent === false) {
+        setDeliveryWarning(res?.message || 'El servicio de envío de correos aún no está configurado en el servidor.');
+      }
     } catch (err) {
       setError(extractErr(err));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendEmailOtp = async () => {
+    if (resendCooldown > 0 || resending || loading) return;
+    setResending(true);
+    setError('');
+    setSuccessMsg('');
+    setDeliveryWarning('');
+    try {
+      const res = await authApi.sendEmailVerification(
+        activeModal === 'change_email' ? targetEmailLabel : null
+      );
+      setResendCooldown(Number(res?.cooldown_seconds || 60));
+      if (res?.email_sent === false) {
+        setDeliveryWarning(res?.message || 'El servicio de envío de correos aún no está configurado en el servidor.');
+      } else {
+        setSuccessMsg('Se reenvió un nuevo código de 6 dígitos a tu correo.');
+      }
+    } catch (err) {
+      setError(extractErr(err));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -466,9 +511,25 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
                   </form>
                 ) : (
                   <form onSubmit={handleConfirmEmailOtp}>
-                    <p style={{ color: '#94a3b8', fontSize: '0.84rem', marginBottom: '0.9rem' }}>
-                      Ingresa el código de 6 dígitos enviado a <strong style={{ color: '#f8fafc' }}>{targetEmailLabel}</strong>:
+                    <p style={{ color: '#94a3b8', fontSize: '0.84rem', marginBottom: '0.85rem' }}>
+                      Ingresa el código de 6 dígitos enviado a <strong style={{ color: '#f8fafc' }}>{targetEmailLabel}</strong> (revisa también Spam o Promociones):
                     </p>
+                    {deliveryWarning && (
+                      <div
+                        style={{
+                          backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                          border: '1px solid rgba(245, 158, 11, 0.4)',
+                          color: '#fde68a',
+                          padding: '0.6rem 0.75rem',
+                          borderRadius: '10px',
+                          fontSize: '0.8rem',
+                          marginBottom: '0.85rem',
+                          lineHeight: 1.4,
+                        }}
+                      >
+                        ⚠️ {deliveryWarning}
+                      </div>
+                    )}
                     <div className="form-group">
                       <input
                         type="text"
@@ -485,6 +546,30 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
                     <button type="submit" className="btn btn-primary w-full" style={{ padding: '0.7rem' }} disabled={loading}>
                       {loading ? 'Verificando...' : 'Confirmar código'}
                     </button>
+
+                    <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={handleResendEmailOtp}
+                        disabled={resendCooldown > 0 || resending || loading}
+                        style={{
+                          padding: '0.45rem 0.9rem',
+                          borderRadius: '8px',
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          cursor: resendCooldown > 0 || resending ? 'not-allowed' : 'pointer',
+                          backgroundColor: resendCooldown > 0 ? 'rgba(148, 163, 184, 0.08)' : 'rgba(56, 189, 248, 0.10)',
+                          border: resendCooldown > 0 ? '1px solid rgba(148, 163, 184, 0.18)' : '1px solid rgba(56, 189, 248, 0.30)',
+                          color: resendCooldown > 0 ? '#64748b' : '#38bdf8',
+                        }}
+                      >
+                        {resending
+                          ? 'Reenviando...'
+                          : resendCooldown > 0
+                          ? `Reenviar código en ${resendCooldown}s`
+                          : 'Reenviar código'}
+                      </button>
+                    </div>
                   </form>
                 ))}
 
