@@ -1081,6 +1081,117 @@ async function executeTestSuite() {
   });
 
   // ============================================================================
+  // SUITE 13: Encuesta de Mejoras de la App (GitHub Issues + Sugerencias)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 13: Encuesta de Mejoras de la App (GitHub Issues + Sugerencias)${c.reset}`);
+
+  let sug1Id = null;
+  let sug2Id = null;
+  let sug3Id = null;
+  let sug4Id = null;
+
+  await runTest('Mejoras', 'GET /gobernanza/mejoras retorna elegibilidad dev_mutuals y lista de issues', async () => {
+    const res = await apiGet('/gobernanza/mejoras', ctx.founderToken, ctx.org1Id);
+    assert.equal(res.status, 200);
+    assert.equal(res.data.eligible, true);
+    assert.equal(res.data.is_dev_team, true);
+    assert.equal(res.data.max_priority_votes, 3);
+    assert.ok(Array.isArray(res.data.items));
+  });
+
+  await runTest('Mejoras', 'POST /gobernanza/mejoras/sugerir crea sugerencias votables y aplica rate limit (2/semana -> HTTP 429)', async () => {
+    const r1 = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Exportar comprobantes en PDF',
+      description: 'Permitir descargar un resumen mensual en PDF para llevar control familiar.',
+      category: 'feature',
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(r1.status, 201);
+    sug1Id = r1.data.id;
+
+    const r2 = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Modo claro opcional en Ajustes',
+      description: 'Algunas personas mayores prefieren fondo claro de día para leer mejor.',
+      category: 'improvement',
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(r2.status, 201);
+    sug2Id = r2.data.id;
+
+    // La tercera sugerencia del mismo usuario en 7 días debe bloquearse con 429
+    const r3Blocked = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Tercera sugerencia bloqueada',
+      description: 'Debe ser rechazada por límite semanal anti-spam de 2 propuestas.',
+      category: 'feature',
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(r3Blocked.status, 429);
+
+    // Con bypass QA creamos 2 más para probar el tope de 3 votos prioritarios
+    const r3 = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Recordatorio semanal de balance',
+      description: 'Enviar resumen semanal con saldo pendiente cada lunes por la mañana.',
+      category: 'feature',
+    }, ctx.funderToken, ctx.org1Id, { 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(r3.status, 201);
+    sug3Id = r3.data.id;
+
+    const r4 = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Filtro rápido por miembro en colectas',
+      description: 'Facilitar buscar aportes de un familiar específico en colectas grandes.',
+      category: 'improvement',
+    }, ctx.funderToken, ctx.org1Id, { 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(r4.status, 201);
+    sug4Id = r4.data.id;
+  });
+
+  await runTest('Mejoras', 'Votación (priority/support/reject), tope de 3 prioritarios y unicidad multimutual', async () => {
+    // Fundador marca 3 sugerencias como priority
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug1Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id)).status, 200);
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug2Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id)).status, 200);
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug3Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id)).status, 200);
+
+    // Intentar un 4to voto priority debe ser rechazado con 400
+    const fourth = await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug4Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id);
+    assert.equal(fourth.status, 400);
+
+    // Rechazar sug4 con motivo
+    const rej = await apiPost('/gobernanza/mejoras/vote', {
+      source: 'suggestion',
+      target_id: sug4Id,
+      vote: 'reject',
+      reason: 'Prefiero mantener la vista simple por ahora',
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(rej.status, 200);
+
+    // Verificar desde Org 2 que el voto es único por usuario (mismo conteo y my_vote)
+    const fromOrg2 = await apiGet('/gobernanza/mejoras', ctx.founderToken, ctx.org2Id);
+    assert.equal(fromOrg2.status, 200);
+    assert.equal(fromOrg2.data.my_priority_used, 3);
+    const s4 = fromOrg2.data.items.find((i) => i.source === 'suggestion' && i.id === sug4Id);
+    assert.ok(s4);
+    assert.equal(s4.my_vote, 'reject');
+    assert.equal(s4.counts.reject, 1);
+
+    // Retirar un voto priority libera el cupo
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug3Id, vote: 'none' }, ctx.founderToken, ctx.org1Id)).status, 200);
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug4Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id)).status, 200);
+  });
+
+  await runTest('Mejoras', 'Curación de sugerencias restringida al equipo dev y paso a implementadas', async () => {
+    const nonDev = await apiPost(`/gobernanza/mejoras/sugerencias/${sug1Id}/resolver`, {
+      status: 'implemented',
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(nonDev.status, 403);
+
+    const devRes = await apiPost(`/gobernanza/mejoras/sugerencias/${sug1Id}/resolver`, {
+      status: 'implemented',
+      resolution_note: 'Incluido en la versión de prueba',
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(devRes.status, 200);
+
+    const listAfter = await apiGet('/gobernanza/mejoras', ctx.founderToken, ctx.org1Id);
+    assert.ok(listAfter.data.implemented.some((i) => i.source === 'suggestion' && i.id === sug1Id));
+  });
+
+  // ============================================================================
   // RESUMEN Y REPORTE FINAL
   // ============================================================================
   console.log(`\n${c.bold}${c.cyan}====================================================================${c.reset}`);

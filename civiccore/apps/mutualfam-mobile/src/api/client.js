@@ -488,7 +488,23 @@ export const governanceApi = {
   getMiembrosExpulsables: async () => {
     const { data } = await apiClient.get('/gobernanza/miembros-expulsables');
     return data;
-  }
+  },
+  getMejoras: async (forceRefresh = false) => {
+    const { data } = await apiClient.get(forceRefresh ? '/gobernanza/mejoras?force_refresh=true' : '/gobernanza/mejoras');
+    return data;
+  },
+  votarMejora: async (payload) => {
+    const { data } = await apiClient.post('/gobernanza/mejoras/vote', payload);
+    return data;
+  },
+  proponerMejora: async (payload) => {
+    const { data } = await apiClient.post('/gobernanza/mejoras/sugerir', payload);
+    return data;
+  },
+  resolverSugerencia: async (id, payload) => {
+    const { data } = await apiClient.post(`/gobernanza/mejoras/sugerencias/${id}/resolver`, payload);
+    return data;
+  },
 };
 
 export default apiClient;
