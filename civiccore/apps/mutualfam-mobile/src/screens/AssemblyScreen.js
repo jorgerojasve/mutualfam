@@ -566,14 +566,14 @@ export default function AssemblyScreen({ embedded = false, focusProposalId = nul
 
   // Abrir detalle automáticamente si el usuario llegó desde una notificación push
   useEffect(() => {
-    if (!focusProposalId || !proposals.length) return;
+    if (!focusProposalId || !Array.isArray(propuestas) || !propuestas.length) return;
     if (focusProposalTs && lastHandledProposalTsRef.current === focusProposalTs) return;
-    const target = proposals.find((p) => String(p.id) === String(focusProposalId));
+    const target = propuestas.find((p) => String(p.id) === String(focusProposalId));
     if (target) {
       if (focusProposalTs) lastHandledProposalTsRef.current = focusProposalTs;
       openProposalDetail(target);
     }
-  }, [focusProposalId, focusProposalTs, proposals]);
+  }, [focusProposalId, focusProposalTs, propuestas]);
 
   // Abrir modal de Proponer Ingreso con validación de límite
   const handleOpenIngresoModal = () => {
