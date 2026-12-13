@@ -3,10 +3,26 @@ import { createPortal } from 'react-dom';
 import { membershipApi, asambleasApi, useAuthStore, eventBus } from '@civiccore/sdk';
 import { Users, Search, Filter, UserPlus, Copy, Check, Sparkles, Share2, Landmark, CheckCircle, XCircle, AlertCircle, Clock, ShieldAlert, Vote, X, RefreshCw, Send, MessageCircle, Shield, AlertTriangle, ChevronDown, ChevronUp, LogOut } from 'lucide-react';
 import { OfflineEmptyState, OfflineNoticeBanner } from '../../components/Common/OfflineEmptyState.jsx';
+import { ProductMejorasPanel } from '../../components/Common/ProductMejorasPanel.jsx';
 
 const MembersList = () => {
   const { activeOrg, user, isOffline } = useAuthStore();
-  const [activeMainTab, setActiveMainTab] = useState('miembros'); // 'miembros' | 'asamblea'
+  const [activeMainTab, setActiveMainTab] = useState('miembros'); // 'miembros' | 'asamblea' | 'mejoras'
+  const [mejorasEligible, setMejorasEligible] = useState(false);
+  const [mejorasCount, setMejorasCount] = useState(0);
+
+  useEffect(() => {
+    if (!activeOrg?.id || isOffline) return;
+    asambleasApi
+      .getMejoras(false)
+      .then((res) => {
+        const ok = Boolean(res?.eligible);
+        setMejorasEligible(ok);
+        setMejorasCount((res?.items || []).length);
+        if (!ok && activeMainTab === 'mejoras') setActiveMainTab('miembros');
+      })
+      .catch(() => {});
+  }, [activeOrg?.id, isOffline]);
 
   // Lectura segura de caché inicial para evitar parpadeos de conteo en 0
   const getInitialCached = (prefix) => {
@@ -762,6 +778,26 @@ const MembersList = () => {
         >
           🏛️ Asamblea {hasLoadedAsambleas && activeProposals.length > 0 ? `(${activeProposals.length})` : ''}
         </button>
+        {mejorasEligible && (
+          <button
+            type="button"
+            onClick={() => setActiveMainTab('mejoras')}
+            style={{
+              flex: 1,
+              padding: '10px 14px',
+              borderRadius: '8px',
+              border: 'none',
+              backgroundColor: activeMainTab === 'mejoras' ? '#334155' : 'transparent',
+              color: activeMainTab === 'mejoras' ? '#ffffff' : '#94a3b8',
+              fontWeight: activeMainTab === 'mejoras' ? '700' : '600',
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              transition: 'all 0.2s ease',
+            }}
+          >
+            💡 Mejoras {mejorasCount > 0 ? `(${mejorasCount})` : ''}
+          </button>
+        )}
       </div>
 
       {(isOffline || connectionError) && (
@@ -769,6 +805,10 @@ const MembersList = () => {
           message="Sin conexión de red · Mostrando datos locales guardados"
           onRetry={handleRetryAll}
         />
+      )}
+
+      {activeMainTab === 'mejoras' && (
+        <ProductMejorasPanel isOffline={isOffline} />
       )}
 
       {/* ========================================================= */}

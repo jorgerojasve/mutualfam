@@ -2,17 +2,20 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Share, ScrollView } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import apiClient, { authApi } from '../api/client';
+import apiClient, { authApi, governanceApi } from '../api/client';
 import * as Linking from 'expo-linking';
 import { useFocusEffect } from '@react-navigation/native';
 import ScreenTitle from '../components/ScreenTitle';
 import AssemblyScreen from './AssemblyScreen';
+import ProductMejorasPanel from '../components/ProductMejorasPanel';
 import { OrgContext } from '../context/OrgContext';
 import { getErrorMessage, handleLimitError } from '../utils/errors';
 import theme from '../utils/theme';
 
 export default function InviteMembersScreen({ navigation, route }) {
-  const [activeTab, setActiveTab] = useState('miembros'); // 'miembros' | 'asamblea'
+  const [activeTab, setActiveTab] = useState('miembros'); // 'miembros' | 'asamblea' | 'mejoras'
+  const [mejorasEligible, setMejorasEligible] = useState(false);
+  const [mejorasCount, setMejorasCount] = useState(0);
   const [focusProposalId, setFocusProposalId] = useState(null);
   const [focusProposalTs, setFocusProposalTs] = useState(null);
 
@@ -40,6 +43,19 @@ export default function InviteMembersScreen({ navigation, route }) {
   const [showSecurityZone, setShowSecurityZone] = useState(false);
   const [safetyConfirmed, setSafetyConfirmed] = useState(false);
   const { activeOrg, loading: orgLoading, isOffline } = React.useContext(OrgContext);
+
+  useEffect(() => {
+    if (!activeOrg?.id || isOffline) return;
+    governanceApi
+      .getMejoras(false)
+      .then((res) => {
+        const ok = Boolean(res?.eligible);
+        setMejorasEligible(ok);
+        setMejorasCount((res?.items || []).length);
+        if (!ok && activeTab === 'mejoras') setActiveTab('miembros');
+      })
+      .catch(() => {});
+  }, [activeOrg?.id, isOffline]);
 
   const handleRequestWithdrawal = () => {
     if (!safetyConfirmed) {
@@ -367,6 +383,17 @@ export default function InviteMembersScreen({ navigation, route }) {
             )}
           </View>
         </TouchableOpacity>
+
+        {mejorasEligible && (
+          <TouchableOpacity
+            style={[styles.tabButton, activeTab === 'mejoras' && styles.tabButtonActive]}
+            onPress={() => setActiveTab('mejoras')}
+          >
+            <Text style={[styles.tabButtonText, activeTab === 'mejoras' && styles.tabButtonTextActive]}>
+              {mejorasCount > 0 ? `💡 Mejoras (${mejorasCount})` : '💡 Mejoras'}
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Banner de Invitaciones Pendientes (homologado con el banner de Datos de Pago) */}
@@ -391,7 +418,11 @@ export default function InviteMembersScreen({ navigation, route }) {
         </TouchableOpacity>
       )}
 
-      {activeTab === 'asamblea' ? (
+      {activeTab === 'mejoras' ? (
+        <View style={{ flex: 1, marginTop: 4 }}>
+          <ProductMejorasPanel isOffline={isOffline} />
+        </View>
+      ) : activeTab === 'asamblea' ? (
         canInvite ? (
           <ScrollView style={{ flex: 1, marginTop: 8 }} showsVerticalScrollIndicator={false}>
             <View style={styles.graceLockedCard}>

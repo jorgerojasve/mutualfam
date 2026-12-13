@@ -267,6 +267,10 @@ export const asambleasApi = {
     method: 'POST',
     body: JSON.stringify(payload)
   }),
+  getMejoras: (forceRefresh = false) => request(forceRefresh ? '/gobernanza/mejoras?force_refresh=true' : '/gobernanza/mejoras'),
+  votarMejora: (payload) => request('/gobernanza/mejoras/vote', { method: 'POST', body: JSON.stringify(payload) }),
+  proponerMejora: (payload) => request('/gobernanza/mejoras/sugerir', { method: 'POST', body: JSON.stringify(payload) }),
+  resolverSugerencia: (id, payload) => request(`/gobernanza/mejoras/sugerencias/${id}/resolver`, { method: 'POST', body: JSON.stringify(payload) }),
 };
 
 
