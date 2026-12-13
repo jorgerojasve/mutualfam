@@ -25,7 +25,7 @@ import { checkForWebUpdate, applyWebUpdate } from '../../utils/versionCheck';
 import packageJson from '../../../package.json';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
-const APP_VERSION = packageJson.version || '1.1.89';
+const APP_VERSION = packageJson.version || '1.1.90';
 
 export default function ProfileAndSettings() {
   const { user, activeOrg, logout, isOffline, loadUser } = useAuthStore();
