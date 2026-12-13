@@ -2,11 +2,11 @@
 Router de Gobernanza para MutualFam
 Maneja propuestas de ingreso y expulsión de miembros, votación, debate, defensa y resolución.
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Header
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from typing import List, Optional, Dict, Any
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 from civiccore.core.database import get_db
