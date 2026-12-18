@@ -75,6 +75,7 @@ const MembersList = () => {
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showVotingRules, setShowVotingRules] = useState(false);
   const [showAssemblyRules, setShowAssemblyRules] = useState(false);
+  const [showProposeMenu, setShowProposeMenu] = useState(false);
   const [proposalDetail, setProposalDetail] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [comments, setComments] = useState([]);
@@ -1128,85 +1129,47 @@ const MembersList = () => {
             </div>
           )}
 
-          {/* Botones de acción principales Homologados con Android */}
-          <div style={{ display: 'flex', gap: '10px', marginBottom: '10px' }}>
-            <button
-              type="button"
-              onClick={handleOpenIngresoModal}
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: '#0284c7',
-                color: '#ffffff',
-                border: 'none',
-                padding: '12px',
-                borderRadius: '12px',
-                gap: '6px',
-                fontWeight: '700',
-                fontSize: '14px',
-                cursor: 'pointer',
-                boxShadow: '0 3px 6px rgba(2, 132, 199, 0.25)',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <span style={{ fontSize: '16px' }}>📥</span>
-              <span>Proponer Ingreso</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenExpulsionModal}
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid #ef4444',
-                color: '#f87171',
-                padding: '12px',
-                borderRadius: '12px',
-                gap: '6px',
-                fontWeight: '700',
-                fontSize: '14px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <span style={{ fontSize: '16px' }}>⚠️</span>
-              <span>Proponer Expulsión</span>
-            </button>
-          </div>
-
-          {/* Botón desplegable informativo de Reglas de Asamblea y Quórum */}
-          <button
-            type="button"
-            onClick={() => setShowAssemblyRules(!showAssemblyRules)}
-            style={{
-              width: '100%',
-              backgroundColor: 'rgba(30, 41, 59, 0.6)',
-              border: '1px solid rgba(56, 189, 248, 0.25)',
-              borderRadius: '12px',
-              padding: '10px 14px',
-              marginBottom: '16px',
-              color: '#38bdf8',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '16px' }}>ℹ️</span>
-              <span>{showAssemblyRules ? 'Ocultar Reglas de Votación y Quórum' : 'Ver Reglas de Votación y Quórum de Asamblea'}</span>
+          {/* Barra superior compacta homologada con Préstamos y Colectas */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+            <div>
+              <div style={{ color: '#f8fafc', fontSize: '1rem', fontWeight: '700' }}>🏛️ Propuestas</div>
+              <div style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Debate y votaciones de la mutual</div>
             </div>
-            <span>{showAssemblyRules ? '▲' : '▼'}</span>
-          </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setShowAssemblyRules(!showAssemblyRules)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  backgroundColor: showAssemblyRules ? 'rgba(56, 189, 248, 0.16)' : 'transparent',
+                  border: '1px solid #38bdf8',
+                  borderRadius: '8px',
+                  padding: '6px 10px',
+                  color: '#38bdf8',
+                  fontSize: '0.78rem',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                }}
+              >
+                <span>ℹ️ Reglas</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowProposeMenu(true)}
+                className="btn btn-primary"
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  fontSize: '0.82rem',
+                  fontWeight: '700',
+                }}
+              >
+                + Proponer
+              </button>
+            </div>
+          </div>
 
           {showAssemblyRules && (
             <div style={{
@@ -1295,6 +1258,142 @@ const MembersList = () => {
               Historial {hasLoadedAsambleas ? `(${historyProposals.length})` : ''}
             </button>
           </div>
+
+          {/* Aviso claro si hay votaciones abiertas pendientes del socio */}
+          {(() => {
+            if (asambleaFilter !== 'activas') return null;
+            const pendingVotes = activeProposals.filter(
+              (p) => (p.status || '').toLowerCase() === 'voting' && !p.my_vote && !p.user_voted
+            );
+            if (pendingVotes.length === 0) return null;
+            return (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid rgba(16, 185, 129, 0.38)',
+                  borderRadius: '10px',
+                  padding: '9px 12px',
+                  marginBottom: '12px',
+                  color: '#a7f3d0',
+                  fontSize: '0.82rem',
+                  fontWeight: '600',
+                }}
+              >
+                <span style={{ fontSize: '1rem' }}>🗳️</span>
+                <span>
+                  Tienes {pendingVotes.length} votación{pendingVotes.length > 1 ? 'es' : ''} abierta{pendingVotes.length > 1 ? 's' : ''}. Toca una propuesta abajo para emitir tu voto.
+                </span>
+              </div>
+            );
+          })()}
+
+          {/* Modal Portal: Selector ¿Qué deseas proponer? */}
+          {showProposeMenu &&
+            createPortal(
+              <div
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 9999,
+                  backgroundColor: 'rgba(2, 6, 23, 0.78)',
+                  backdropFilter: 'blur(4px)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '1rem',
+                }}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setShowProposeMenu(false);
+                }}
+              >
+                <div
+                  className="glass-card animate-slide-up"
+                  style={{
+                    width: '100%',
+                    maxWidth: '410px',
+                    padding: '1.35rem',
+                    borderRadius: '16px',
+                    backgroundColor: '#1e293b',
+                    border: '1px solid rgba(148, 163, 184, 0.2)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#f8fafc' }}>🏛️ Nueva Propuesta</h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowProposeMenu(false)}
+                      style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+                  <p style={{ color: '#94a3b8', fontSize: '0.84rem', margin: '0 0 1rem 0' }}>
+                    Selecciona el tipo de propuesta que deseas someter a la asamblea:
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProposeMenu(false);
+                      handleOpenIngresoModal();
+                    }}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      backgroundColor: 'rgba(2, 132, 199, 0.14)',
+                      border: '1px solid rgba(56, 189, 248, 0.4)',
+                      borderRadius: '12px',
+                      padding: '14px',
+                      marginBottom: '10px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ fontSize: '1.35rem' }}>📥</span>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ color: '#f8fafc', fontSize: '0.94rem', fontWeight: 700 }}>Proponer Ingreso</div>
+                      <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: '2px' }}>
+                        Postular a un nuevo familiar o miembro para debate y votación.
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProposeMenu(false);
+                      handleOpenExpulsionModal();
+                    }}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                      border: '1px solid rgba(239, 68, 68, 0.35)',
+                      borderRadius: '12px',
+                      padding: '14px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ fontSize: '1.35rem' }}>⚠️</span>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ color: '#fca5a5', fontSize: '0.94rem', fontWeight: 700 }}>Proponer Expulsión</div>
+                      <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: '2px' }}>
+                        Iniciar proceso formal de revocación con derecho a defensa.
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>,
+              document.body
+            )}
 
           {isLoadingAsambleas ? (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '14rem' }}>
