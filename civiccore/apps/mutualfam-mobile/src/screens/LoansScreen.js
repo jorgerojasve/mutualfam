@@ -46,9 +46,12 @@ const isContribInCashUsd = (contrib, loan) => {
   return false;
 };
 
-export default function LoansScreen({ navigation }) {
+export default function LoansScreen({ navigation, route }) {
   const [loans, setLoans] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [highlightedLoanId, setHighlightedLoanId] = useState(null);
+  const loansListRef = React.useRef(null);
+  const lastHandledNotifTsRef = React.useRef(null);
   const [user, setUser] = useState(null);
   const { activeOrg, loading: orgLoading, isOffline, setIsOffline, retryConnection } = React.useContext(OrgContext);
   const [connectionError, setConnectionError] = useState(false);
@@ -78,6 +81,39 @@ export default function LoansScreen({ navigation }) {
       })
       .catch(() => {});
   }, []);
+
+  // Navegación directa desde notificación push al préstamo específico
+  useEffect(() => {
+    const focusId = route?.params?.focusEntityId;
+    const notifTs = route?.params?._notifTs;
+    if (!focusId || !loans.length) return;
+    if (notifTs && lastHandledNotifTsRef.current === notifTs) return;
+
+    const target = loans.find((l) => String(l.id) === String(focusId));
+    if (!target) return;
+
+    if (notifTs) lastHandledNotifTsRef.current = notifTs;
+    const targetFilter = ['repaid', 'cancelled'].includes(target.status) ? 'history' : 'active';
+    setFilter(targetFilter);
+    setHighlightedLoanId(target.id);
+
+    const filteredList = loans.filter((l) =>
+      targetFilter === 'active'
+        ? ['pending', 'partial', 'funded'].includes(l.status)
+        : ['repaid', 'cancelled'].includes(l.status)
+    );
+    const idx = filteredList.findIndex((l) => String(l.id) === String(target.id));
+    if (idx >= 0) {
+      setTimeout(() => {
+        try {
+          loansListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.1 });
+        } catch (_) {}
+      }, 280);
+    }
+
+    const clearTimer = setTimeout(() => setHighlightedLoanId(null), 7000);
+    return () => clearTimeout(clearTimer);
+  }, [route?.params?.focusEntityId, route?.params?._notifTs, loans]);
 
   // Prometer aporte
   const [showPledgeModal, setShowPledgeModal] = useState(false);
@@ -1042,8 +1078,15 @@ export default function LoansScreen({ navigation }) {
     if (item.status === 'repaid') statusLabel = 'Saldado ✅';
     if (item.status === 'cancelled') statusLabel = 'Cancelado';
     
+    const isHighlighted = highlightedLoanId !== null && String(highlightedLoanId) === String(item.id);
+    
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, isHighlighted && { borderColor: '#38bdf8', borderWidth: 2, backgroundColor: 'rgba(56, 189, 248, 0.08)' }]}>
+        {isHighlighted && (
+          <View style={{ alignSelf: 'flex-start', backgroundColor: 'rgba(56, 189, 248, 0.18)', borderColor: 'rgba(56, 189, 248, 0.45)', borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 8 }}>
+            <Text style={{ color: '#38bdf8', fontSize: 11, fontWeight: '700' }}>🔔 Abierto desde notificación</Text>
+          </View>
+        )}
         <View style={styles.cardHeader}>
           <View style={[
             styles.badge, 
@@ -1402,6 +1445,12 @@ export default function LoansScreen({ navigation }) {
         <ActivityIndicator size="large" color="#3b82f6" style={{ marginTop: 50 }} />
       ) : (
         <FlatList
+          ref={loansListRef}
+          onScrollToIndexFailed={(info) => {
+            setTimeout(() => {
+              loansListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
+            }, 200);
+          }}
           data={loans.filter(l => {
             if (filter === 'active') return ['pending', 'partial', 'funded'].includes(l.status);
             return ['repaid', 'cancelled'].includes(l.status);
@@ -1603,13 +1652,44 @@ export default function LoansScreen({ navigation }) {
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Prometer Aporte 🤝</Text>
             <Text style={{color: '#94a3b8', marginBottom: 5}}>Vas a prometer un aporte para: {selectedLoan?.requester_name}</Text>
-            {selectedLoan && (
-              <Text style={{color: '#38bdf8', fontSize: 13, fontWeight: '600', marginBottom: 15}}>
-                Faltan por fondear: ${Math.max(0, selectedLoan.amount_usd - ((selectedLoan.amount_pledged || 0) + (selectedLoan.amount_paid || 0) + (selectedLoan.amount_verified || 0))).toFixed(2)} (de ${selectedLoan.amount_usd})
-              </Text>
-            )}
-            
-            <Text style={styles.label}>Monto a prometer (USD)</Text>
+            {selectedLoan && (() => {
+              const remainingUsd = Math.max(
+                0,
+                selectedLoan.amount_usd -
+                  ((selectedLoan.amount_pledged || 0) +
+                    (selectedLoan.amount_paid || 0) +
+                    (selectedLoan.amount_verified || 0))
+              );
+              const remainingStr = remainingUsd.toFixed(2);
+              return (
+                <>
+                  <Text style={{color: '#38bdf8', fontSize: 13, fontWeight: '600', marginBottom: 12}}>
+                    Faltan por fondear: ${remainingStr} (de ${selectedLoan.amount_usd})
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <Text style={[styles.label, { marginBottom: 0 }]}>Monto a prometer (USD)</Text>
+                    {remainingUsd > 0 && (
+                      <TouchableOpacity
+                        onPress={() => setPledgeAmount(remainingStr)}
+                        activeOpacity={0.75}
+                        style={{
+                          backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                          borderColor: 'rgba(56, 189, 248, 0.45)',
+                          borderWidth: 1,
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 8,
+                        }}
+                      >
+                        <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '700' }}>
+                          Prometer todo (${remainingStr})
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </>
+              );
+            })()}
             <TextInput style={styles.input} keyboardType="numeric" value={pledgeAmount} onChangeText={setPledgeAmount} placeholder="Ej: 50" placeholderTextColor="#475569" />
             
             <View style={styles.modalActions}>

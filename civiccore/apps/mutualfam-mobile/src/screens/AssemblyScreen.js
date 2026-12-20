@@ -31,7 +31,8 @@ import { getErrorMessage, isNetworkError } from '../utils/errors';
 import theme from '../utils/theme';
 import { OfflineEmptyState, OfflineNotice } from '../components/OfflineNotice';
 
-export default function AssemblyScreen({ embedded = false }) {
+export default function AssemblyScreen({ embedded = false, focusProposalId = null, focusProposalTs = null }) {
+  const lastHandledProposalTsRef = React.useRef(null);
   const { activeOrg, loading: orgLoading, isOffline, setIsOffline, retryConnection } = React.useContext(OrgContext);
   const [currentUser, setCurrentUser] = useState(null);
   const [connectionError, setConnectionError] = useState(false);
@@ -146,6 +147,7 @@ export default function AssemblyScreen({ embedded = false }) {
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showVotingRules, setShowVotingRules] = useState(false);
   const [showAssemblyRules, setShowAssemblyRules] = useState(false);
+  const [showProposeMenu, setShowProposeMenu] = useState(false);
 
   // Modal Proponer Ingreso
   const [showIngresoModal, setShowIngresoModal] = useState(false);
@@ -562,6 +564,17 @@ export default function AssemblyScreen({ embedded = false }) {
       setLoadingDetail(false);
     }
   };
+
+  // Abrir detalle automáticamente si el usuario llegó desde una notificación push
+  useEffect(() => {
+    if (!focusProposalId || !Array.isArray(propuestas) || !propuestas.length) return;
+    if (focusProposalTs && lastHandledProposalTsRef.current === focusProposalTs) return;
+    const target = propuestas.find((p) => String(p.id) === String(focusProposalId));
+    if (target) {
+      if (focusProposalTs) lastHandledProposalTsRef.current = focusProposalTs;
+      openProposalDetail(target);
+    }
+  }, [focusProposalId, focusProposalTs, propuestas]);
 
   // Abrir modal de Proponer Ingreso con validación de límite
   const handleOpenIngresoModal = () => {
@@ -1138,41 +1151,49 @@ export default function AssemblyScreen({ embedded = false }) {
         </View>
       )}
 
-      {/* Botones de acción principales */}
-      <View style={styles.actionRow}>
-        <TouchableOpacity
-          style={styles.proposeAdmissionButton}
-          onPress={handleOpenIngresoModal}
-        >
-          <Text style={styles.buttonIcon}>📥</Text>
-          <Text style={styles.admissionButtonText}>Proponer Ingreso</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.proposeExpulsionButton}
-          onPress={handleOpenExpulsionModal}
-        >
-          <Text style={styles.buttonIcon}>⚠️</Text>
-          <Text style={styles.expulsionButtonText}>Proponer Expulsión</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Botón desplegable informativo de Reglas de Asamblea y Quórum */}
-      <TouchableOpacity
-        style={styles.assemblyRulesToggleBtn}
-        onPress={() => setShowAssemblyRules(!showAssemblyRules)}
-        activeOpacity={0.7}
-      >
-        <View style={styles.assemblyRulesHeaderRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-            <Ionicons name="information-circle-outline" size={16} color="#38bdf8" />
-            <Text style={styles.assemblyRulesToggleText}>
-              {showAssemblyRules ? 'Ocultar Reglas de Votación y Quórum' : 'Ver Reglas de Votación y Quórum de Asamblea'}
-            </Text>
-          </View>
-          <Ionicons name={showAssemblyRules ? 'chevron-up' : 'chevron-down'} size={16} color="#38bdf8" />
+      {/* Barra superior compacta homologada con Préstamos y Colectas */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: '#f8fafc', fontSize: 16, fontWeight: '700' }}>🏛️ Propuestas</Text>
+          <Text style={{ color: '#94a3b8', fontSize: 11 }}>Debate y votaciones de la mutual</Text>
         </View>
-      </TouchableOpacity>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              backgroundColor: showAssemblyRules ? 'rgba(56, 189, 248, 0.16)' : 'transparent',
+              borderWidth: 1,
+              borderColor: '#38bdf8',
+              paddingVertical: 6,
+              paddingHorizontal: 10,
+              borderRadius: 8,
+            }}
+            onPress={() => setShowAssemblyRules(!showAssemblyRules)}
+            activeOpacity={0.75}
+          >
+            <Ionicons name="information-circle-outline" size={14} color="#38bdf8" />
+            <Text style={{ color: '#38bdf8', fontSize: 12, fontWeight: '700' }}>Reglas</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: theme.accent || '#3b82f6',
+              paddingVertical: 6,
+              paddingHorizontal: 12,
+              borderRadius: 8,
+            }}
+            onPress={() => setShowProposeMenu(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>+ Proponer</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
 
       {showAssemblyRules && (
         <View style={styles.assemblyRulesCard}>
@@ -1221,6 +1242,36 @@ export default function AssemblyScreen({ embedded = false }) {
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* Aviso claro si hay votaciones pendientes del socio */}
+      {(() => {
+        if (activeTab !== 'activas') return null;
+        const pendingVotes = propuestasFiltradas.filter(
+          (p) => (p.status || '').toLowerCase() === 'voting' && !p.my_vote && !p.user_voted
+        );
+        if (pendingVotes.length === 0) return null;
+        return (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: 'rgba(16, 185, 129, 0.12)',
+              borderColor: 'rgba(16, 185, 129, 0.38)',
+              borderWidth: 1,
+              borderRadius: 10,
+              paddingVertical: 9,
+              paddingHorizontal: 12,
+              marginBottom: 10,
+              gap: 8,
+            }}
+          >
+            <Text style={{ fontSize: 16 }}>🗳️</Text>
+            <Text style={{ flex: 1, color: '#a7f3d0', fontSize: 12, lineHeight: 17, fontWeight: '600' }}>
+              Tienes {pendingVotes.length} votación{pendingVotes.length > 1 ? 'es' : ''} abierta{pendingVotes.length > 1 ? 's' : ''}. Toca una tarjeta abajo para emitir tu voto.
+            </Text>
+          </View>
+        );
+      })()}
 
       {/* Aviso Offline */}
       {(isOffline || connectionError) && propuestasFiltradas.length > 0 ? (
@@ -1279,6 +1330,90 @@ export default function AssemblyScreen({ embedded = false }) {
           )
         }
       />
+
+      {/* Modal Selector: ¿Qué deseas proponer? */}
+      <Modal
+        visible={showProposeMenu}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowProposeMenu(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowProposeMenu(false)}
+        >
+          <View
+            style={[styles.modalContent, { padding: 20 }]}
+            onStartShouldSetResponder={() => true}
+          >
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>🏛️ Nueva Propuesta</Text>
+              <TouchableOpacity onPress={() => setShowProposeMenu(false)}>
+                <Text style={styles.closeButtonText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: '#94a3b8', fontSize: 13, marginBottom: 14 }}>
+              Selecciona el tipo de propuesta que deseas someter a la asamblea:
+            </Text>
+
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                backgroundColor: 'rgba(2, 132, 199, 0.14)',
+                borderWidth: 1,
+                borderColor: 'rgba(56, 189, 248, 0.4)',
+                borderRadius: 12,
+                padding: 14,
+                marginBottom: 10,
+              }}
+              onPress={() => {
+                setShowProposeMenu(false);
+                handleOpenIngresoModal();
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={{ fontSize: 22 }}>📥</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#f8fafc', fontSize: 15, fontWeight: '700' }}>Proponer Ingreso</Text>
+                <Text style={{ color: '#94a3b8', fontSize: 12, marginTop: 2 }}>
+                  Postular a un nuevo familiar o miembro para debate y votación.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#38bdf8" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                borderWidth: 1,
+                borderColor: 'rgba(239, 68, 68, 0.35)',
+                borderRadius: 12,
+                padding: 14,
+              }}
+              onPress={() => {
+                setShowProposeMenu(false);
+                handleOpenExpulsionModal();
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={{ fontSize: 22 }}>⚠️</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#fca5a5', fontSize: 15, fontWeight: '700' }}>Proponer Expulsión</Text>
+                <Text style={{ color: '#94a3b8', fontSize: 12, marginTop: 2 }}>
+                  Iniciar proceso formal de revocación con derecho a defensa.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#f87171" />
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       {/* ======================================================== */}
       {/* MODAL DETALLE Y VOTACIÓN                                 */}

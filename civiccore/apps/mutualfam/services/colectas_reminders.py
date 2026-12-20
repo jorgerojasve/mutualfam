@@ -96,7 +96,7 @@ def check_and_send_colectas_reminders(db, force: bool = False) -> dict:
                 f"Hola, mañana {c.fecha_pago.strftime('%d/%m/%Y')} a las {hora_display} es el momento "
                 f"de pago y liquidación de '{c.titulo}'. Recuerda que si pagas en Bolívares se calculará con la tasa del día."
             )
-            notify_users(db, user_ids, title, body, data={"colecta_id": c.id, "tipo": "recordatorio_previo"})
+            notify_users(db, user_ids, title, body, data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": c.id, "colecta_id": c.id, "organization_id": c.organization_id, "tipo": "recordatorio_previo", "action": "payment_reminder"})
             c.recordatorio_previo_enviado = True
             sent_day_before += len(user_ids)
             logger.info(f"Recordatorio D-1 enviado para colecta {c.id} a {len(user_ids)} socios")
@@ -130,7 +130,7 @@ def check_and_send_colectas_reminders(db, force: bool = False) -> dict:
                         f"${comp.monto_usd:,.2f} USD equivale a Bs {comp.monto_bs:,.2f} (Tasa {tasa_tipo_str.upper()}: {rate_hoy:,.2f}). "
                         f"Por favor realiza tu pago y adjunta el comprobante."
                     )
-                    notify_users(db, [comp.socio_id], title, body, data={"colecta_id": c.id, "tipo": "recordatorio_mismo_dia"})
+                    notify_users(db, [comp.socio_id], title, body, data={"tab": "Fondos", "screen": "Funds", "entity_type": "colecta", "entity_id": c.id, "colecta_id": c.id, "organization_id": c.organization_id, "tipo": "recordatorio_mismo_dia", "action": "payment_reminder"})
 
                 c.recordatorio_mismo_dia_enviado = True
                 sent_same_day += len(pending_comps)

@@ -297,3 +297,69 @@ class ProposalRateLimit(Base):
     user = relationship("User", foreign_keys=[user_id])
 
 
+
+
+class AccountRecoveryToken(Base):
+    """
+    Tokens OTP de 6 dígitos (almacenados únicamente como hash SHA-256)
+    para recuperación de contraseña, verificación de correo y cambio de correo.
+    """
+    __tablename__ = "account_recovery_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    purpose = Column(String(30), nullable=False, index=True)  # 'password_reset' | 'email_verify' | 'email_change'
+    target_email = Column(String(150), nullable=False, index=True)
+    code_hash = Column(String(128), nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=5, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    requester_ip = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=utcnow)
+
+
+class ProductSuggestion(Base):
+    """
+    Propuestas de mejoras / nuevos issues creados por los miembros desde la app.
+    Son votables al instante y pueden ser promovidas a GitHub por el equipo de desarrollo.
+    """
+    __tablename__ = "product_suggestions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=False)
+    category = Column(String(30), default="feature", nullable=False)  # 'feature' | 'improvement' | 'bug'
+    author_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
+    status = Column(String(30), default="open", nullable=False, index=True)  # 'open' | 'promoted' | 'merged' | 'rejected' | 'implemented'
+    github_issue_number = Column(Integer, nullable=True, index=True)
+    resolution_note = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+    author = relationship("User", foreign_keys=[author_id])
+
+
+class ProductPollVote(Base):
+    """
+    Voto único por usuario sobre un issue de GitHub o una sugerencia de la comunidad.
+    target_type: 'github' | 'suggestion'
+    vote: 'priority' (+2, máx 3 activos por usuario) | 'support' (+1) | 'reject' (-2)
+    """
+    __tablename__ = "product_poll_votes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    target_type = Column(String(20), nullable=False, index=True)  # 'github' | 'suggestion'
+    target_id = Column(Integer, nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True)
+    vote = Column(String(20), nullable=False)  # 'priority' | 'support' | 'reject'
+    reason = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+    user = relationship("User", foreign_keys=[user_id])
+
+
+    user = relationship("User", foreign_keys=[user_id])

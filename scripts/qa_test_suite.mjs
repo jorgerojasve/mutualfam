@@ -794,6 +794,404 @@ async function executeTestSuite() {
   });
 
   // ============================================================================
+  // SUITE 11: Recuperación y Seguridad de Cuenta (OTP, Cédula, Cambio de Clave/Correo)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 11: Recuperación y Seguridad de Cuenta${c.reset}`);
+
+  const recEmail = 'recuperacion.qa@gmail.com';
+  const recNewEmail = 'recuperacion.nueva@gmail.com';
+  const recPass1 = 'ClaveInicial123!';
+  const recPass2 = 'ClaveNueva456!';
+  const recPass3 = 'ClaveFinal789!';
+  let recOldAccessToken = null;
+  let recOldRefreshToken = null;
+  let recActiveToken = null;
+
+  await runTest('Recuperacion', 'Registro con cédula persiste identifier y permite login inicial', async () => {
+    const reg = await apiPost('/membership/register', {
+      email: recEmail,
+      password: recPass1,
+      first_name: 'Elena',
+      last_name: 'Recuperación',
+      identifier: 'V-19876543',
+    });
+    assert.equal(reg.status, 200);
+
+    const loginRes = await apiFormLogin(recEmail, recPass1);
+    assert.equal(loginRes.status, 200);
+    recOldAccessToken = loginRes.data.access_token;
+    recOldRefreshToken = loginRes.data.refresh_token;
+
+    const meRes = await apiGet('/membership/me', recOldAccessToken);
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.data.identifier, 'V-19876543');
+    assert.equal(meRes.data.email_verified, false);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/lookup-email-hint retorna correo enmascarado por cédula y oculta inexistentes', async () => {
+    const found = await apiPost('/auth/lookup-email-hint', { identifier: 'V-19876543' });
+    assert.equal(found.status, 200);
+    assert.equal(found.data.found, true);
+    assert.ok(found.data.email_hint && found.data.email_hint.includes('***') && found.data.email_hint.endsWith('@gmail.com'));
+
+    const missing = await apiPost('/auth/lookup-email-hint', { identifier: 'V-99999991' });
+    assert.equal(missing.status, 200);
+    assert.equal(missing.data.found, false);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/forgot-password responde neutral y emite OTP de 6 dígitos en QA', async () => {
+    const unknown = await apiPost('/auth/forgot-password', { email: 'noexiste.xyz@gmail.com' });
+    assert.equal(unknown.status, 200);
+    assert.ok(unknown.data.message);
+
+    const known = await apiPost('/auth/forgot-password', { email: recEmail });
+    assert.equal(known.status, 200);
+    assert.ok(known.data.message);
+
+    const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recEmail)}`);
+    assert.equal(otpRes.status, 200);
+    assert.match(String(otpRes.data.code), /^\d{6}$/);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/reset-password bloquea el código tras 5 intentos fallidos', async () => {
+    const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recEmail)}`);
+    assert.equal(otpRes.status, 200);
+    const realCode = String(otpRes.data.code);
+    const wrongCode = realCode === '000000' ? '111111' : '000000';
+
+    for (let i = 0; i < 5; i++) {
+      const bad = await apiPost('/auth/reset-password', {
+        email: recEmail,
+        code: wrongCode,
+        new_password: recPass2,
+      });
+      assert.equal(bad.status, 400);
+    }
+
+    // Incluso con el código correcto, el token ya debe estar quemado
+    const burned = await apiPost('/auth/reset-password', {
+      email: recEmail,
+      code: realCode,
+      new_password: recPass2,
+    });
+    assert.equal(burned.status, 400);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/reset-password actualiza contraseña, marca correo verificado e invalida sesiones previas', async () => {
+    // Esperar 2.1s para garantizar password_changed_at > iat + 1 del token inicial
+    await new Promise((r) => setTimeout(r, 2100));
+
+    const reqOtp = await apiPost('/auth/forgot-password', { email: recEmail }, null, null, { 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(reqOtp.status, 200);
+
+    const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recEmail)}`);
+    assert.equal(otpRes.status, 200);
+
+    const reset = await apiPost('/auth/reset-password', {
+      email: recEmail,
+      code: String(otpRes.data.code),
+      new_password: recPass2,
+    });
+    assert.equal(reset.status, 200);
+    assert.ok(reset.data.message);
+
+    // Contraseña vieja falla
+    const oldLogin = await apiFormLogin(recEmail, recPass1);
+    assert.equal(oldLogin.status, 401);
+
+    // Refresh token previo rechazado
+    const oldRefresh = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${recOldRefreshToken}` },
+    });
+    assert.equal(oldRefresh.status, 401);
+
+    // Access token previo rechazado
+    const oldMe = await apiGet('/membership/me', recOldAccessToken);
+    assert.equal(oldMe.status, 401);
+
+    // Nueva contraseña funciona y correo queda verificado
+    const newLogin = await apiFormLogin(recEmail, recPass2);
+    assert.equal(newLogin.status, 200);
+    recActiveToken = newLogin.data.access_token;
+
+    const meRes = await apiGet('/membership/me', recActiveToken);
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.data.email_verified, true);
+  });
+
+  await runTest('Recuperacion', 'POST /auth/change-password autenticado actualiza clave y entrega nuevos tokens', async () => {
+    const ch = await apiPost('/auth/change-password', {
+      current_password: recPass2,
+      new_password: recPass3,
+    }, recActiveToken);
+    assert.equal(ch.status, 200);
+    assert.ok(ch.data.access_token);
+    assert.ok(ch.data.refresh_token);
+    recActiveToken = ch.data.access_token;
+
+    const loginNew = await apiFormLogin(recEmail, recPass3);
+    assert.equal(loginNew.status, 200);
+  });
+
+  await runTest('Recuperacion', 'Cambio de correo por OTP y actualización de cédula en Perfil', async () => {
+    const sendOtp = await apiPost('/auth/send-email-verification', {
+      new_email: recNewEmail,
+    }, recActiveToken, null, { 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(sendOtp.status, 200);
+
+    const otpRes = await apiGet(`/auth/sandbox-last-otp?email=${encodeURIComponent(recNewEmail)}`);
+    assert.equal(otpRes.status, 200);
+
+    const confirm = await apiPost('/auth/confirm-email', {
+      code: String(otpRes.data.code),
+      new_email: recNewEmail,
+    }, recActiveToken);
+    assert.equal(confirm.status, 200);
+    assert.equal(confirm.data.email, recNewEmail);
+    assert.equal(confirm.data.email_verified, true);
+
+    const updCed = await apiPost('/auth/update-identifier', {
+      identifier: 'E-88776655',
+    }, recActiveToken);
+    assert.equal(updCed.status, 200);
+    assert.equal(updCed.data.identifier, 'E-88776655');
+
+    const lookupNew = await apiPost('/auth/lookup-email-hint', { identifier: 'E-88776655' });
+    assert.equal(lookupNew.status, 200);
+    assert.equal(lookupNew.data.found, true);
+    assert.ok(lookupNew.data.email_hint.endsWith('@gmail.com'));
+  });
+
+  // ============================================================================
+  // SUITE 12: Balance Personal en Perfil (Préstamos, Colectas y Multimutual)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 12: Balance Personal en Perfil${c.reset}`);
+
+  await runTest('Balance', 'GET /membership/me/balance para usuario sin mutuales retorna 0.00 en los 4 indicadores', async () => {
+    const res = await apiGet('/membership/me/balance', recActiveToken);
+    assert.equal(res.status, 200);
+    assert.equal(res.data.organizations_count, 0);
+    assert.equal(res.data.me_deben.total_usd, 0);
+    assert.equal(res.data.debo.total_usd, 0);
+    assert.equal(res.data.prometi_pagar.total_usd, 0);
+    assert.equal(res.data.por_recibir.total_usd, 0);
+    assert.equal(res.data.net_debt_position_usd, 0);
+  });
+
+  await runTest('Balance', 'Ciclo contable en Préstamos conserva saldos exactos sin doble conteo (Promesa -> Deuda -> Abono -> Saldado)', async () => {
+    const baseBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    const baseFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+
+    // 1. Martín crea préstamo de $40
+    const futureDate = new Date(Date.now() + 10 * 86400000).toISOString().split('T')[0];
+    const loanRes = await apiPost('/loans/', {
+      amount_usd: 40.0,
+      motive: 'Prueba contable Balance Personal',
+      estimated_repayment_date: futureDate,
+      accepted_payment_methods: ['Pago Móvil'],
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(loanRes.status, 200);
+    const balLoanId = loanRes.data.id;
+
+    // 2. Maira promete $40 -> sube prometi_pagar (Maira) y por_recibir (Martín)
+    const pledgeRes = await apiPost(`/loans/${balLoanId}/contribute`, { amount_usd: 40.0 }, ctx.funderToken, ctx.org1Id);
+    assert.equal(pledgeRes.status, 200);
+    const balContribId = pledgeRes.data.contribution_id;
+
+    const afterPledgeFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    const afterPledgeBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    assert.equal(afterPledgeFunder.prometi_pagar.loans_usd, Number((baseFunder.prometi_pagar.loans_usd + 40.0).toFixed(2)));
+    assert.equal(afterPledgeFunder.me_deben.loans_usd, 0);
+    assert.equal(afterPledgeBorrower.por_recibir.loans_usd, Number((baseBorrower.por_recibir.loans_usd + 40.0).toFixed(2)));
+    assert.equal(afterPledgeBorrower.debo.loans_usd, 0);
+
+    // 3. Maira notifica pago -> sigue en prometi_pagar / por_recibir marcado en validación
+    const notifyRes = await apiPost(`/loans/contributions/${balContribId}/notify_payment`, {
+      payment_method: 'Pago Móvil',
+      reference_text: 'BAL-4001',
+    }, ctx.funderToken, ctx.org1Id);
+    assert.equal(notifyRes.status, 200);
+
+    const inValFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    assert.equal(inValFunder.prometi_pagar.in_validation_usd >= 40.0, true);
+
+    // 4. Martín verifica recepción -> pasa de promesas a me_deben ($40) y debo ($40)
+    const verPay = await apiPost(`/loans/contributions/${balContribId}/verify_payment`, null, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(verPay.status, 200);
+
+    const activeDebtFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    const activeDebtBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    assert.equal(activeDebtFunder.prometi_pagar.loans_usd, baseFunder.prometi_pagar.loans_usd);
+    assert.equal(activeDebtFunder.me_deben.loans_usd, 40.0);
+    assert.equal(activeDebtBorrower.por_recibir.loans_usd, baseBorrower.por_recibir.loans_usd);
+    assert.equal(activeDebtBorrower.debo.loans_usd, 40.0);
+
+    // 5. Martín abona parcialmente $15 y Maira verifica -> saldo pendiente baja a $25
+    await apiPost(`/loans/contributions/${balContribId}/repay`, {
+      amount_usd: 15.0,
+      payment_method: 'Pago Móvil',
+      reference_text: 'BAL-REP-15',
+    }, ctx.borrowerToken, ctx.org1Id);
+    const loansMid = (await apiGet('/loans/', ctx.funderToken, ctx.org1Id)).data;
+    const targetMid = loansMid.find((l) => l.id === balLoanId);
+    const rep1Id = targetMid.contributions[0].repayments.find((r) => r.status === 'paid').id;
+    const verRep1 = await apiPost(`/loans/repayments/${rep1Id}/verify`, null, ctx.funderToken, ctx.org1Id);
+    assert.equal(verRep1.status, 200);
+
+    const partialFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    const partialBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    assert.equal(partialFunder.me_deben.loans_usd, 25.0);
+    assert.equal(partialBorrower.debo.loans_usd, 25.0);
+
+    // 6. Martín paga los $25 restantes y Maira verifica -> saldo regresa a $0.00
+    await apiPost(`/loans/contributions/${balContribId}/repay`, {
+      amount_usd: 25.0,
+      payment_method: 'Pago Móvil',
+      reference_text: 'BAL-REP-25',
+    }, ctx.borrowerToken, ctx.org1Id);
+    const loansEnd = (await apiGet('/loans/', ctx.funderToken, ctx.org1Id)).data;
+    const targetEnd = loansEnd.find((l) => l.id === balLoanId);
+    const rep2Id = targetEnd.contributions[0].repayments.find((r) => r.status === 'paid').id;
+    const verRep2 = await apiPost(`/loans/repayments/${rep2Id}/verify`, null, ctx.funderToken, ctx.org1Id);
+    assert.equal(verRep2.status, 200);
+
+    const endFunder = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    const endBorrower = (await apiGet('/membership/me/balance?scope=active_org', ctx.borrowerToken, ctx.org1Id)).data;
+    assert.equal(endFunder.me_deben.loans_usd, 0.0);
+    assert.equal(endBorrower.debo.loans_usd, 0.0);
+  });
+
+  await runTest('Balance', 'Refleja compromisos en Colectas y aísla mutual activa vs consolidado all_orgs', async () => {
+    // En Módulo 9, Maira (funderToken) registró compromiso pendiente en colecta bimoneda de Org 1 gestionada por Fundador
+    const funderOrg1 = (await apiGet('/membership/me/balance?scope=active_org', ctx.funderToken, ctx.org1Id)).data;
+    assert.ok(funderOrg1.prometi_pagar.colectas_usd > 0, 'Debe reflejar compromiso vigente de colecta para aportante');
+
+    const founderOrg1 = (await apiGet('/membership/me/balance?scope=active_org', ctx.founderToken, ctx.org1Id)).data;
+    assert.equal(founderOrg1.organizations_count, 2);
+    assert.ok(founderOrg1.por_recibir.colectas_usd > 0, 'Gestor debe ver por_recibir de colecta en Org 1');
+
+    // En Org 2 (vacía de operaciones), el fundador debe ver 0.00 con scope=active_org
+    const founderOrg2 = (await apiGet('/membership/me/balance?scope=active_org', ctx.founderToken, ctx.org2Id)).data;
+    assert.equal(founderOrg2.por_recibir.total_usd, 0);
+
+    // Con scope=all_orgs desde Org 2, el fundador debe ver el consolidado de ambas mutuales
+    const founderAll = (await apiGet('/membership/me/balance?scope=all_orgs', ctx.founderToken, ctx.org2Id)).data;
+    assert.equal(founderAll.por_recibir.colectas_usd, founderOrg1.por_recibir.colectas_usd);
+  });
+
+  // ============================================================================
+  // SUITE 13: Encuesta de Mejoras de la App (GitHub Issues + Sugerencias)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 13: Encuesta de Mejoras de la App (GitHub Issues + Sugerencias)${c.reset}`);
+
+  let sug1Id = null;
+  let sug2Id = null;
+  let sug3Id = null;
+  let sug4Id = null;
+
+  await runTest('Mejoras', 'GET /gobernanza/mejoras retorna elegibilidad dev_mutuals y lista de issues', async () => {
+    const res = await apiGet('/gobernanza/mejoras', ctx.founderToken, ctx.org1Id);
+    assert.equal(res.status, 200);
+    assert.equal(res.data.eligible, true);
+    assert.equal(res.data.is_dev_team, true);
+    assert.equal(res.data.max_priority_votes, 3);
+    assert.ok(Array.isArray(res.data.items));
+  });
+
+  await runTest('Mejoras', 'POST /gobernanza/mejoras/sugerir crea sugerencias votables y aplica rate limit (2/semana -> HTTP 429)', async () => {
+    const r1 = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Exportar comprobantes en PDF',
+      description: 'Permitir descargar un resumen mensual en PDF para llevar control familiar.',
+      category: 'feature',
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(r1.status, 201);
+    sug1Id = r1.data.id;
+
+    const r2 = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Modo claro opcional en Ajustes',
+      description: 'Algunas personas mayores prefieren fondo claro de día para leer mejor.',
+      category: 'improvement',
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(r2.status, 201);
+    sug2Id = r2.data.id;
+
+    // La tercera sugerencia del mismo usuario en 7 días debe bloquearse con 429
+    const r3Blocked = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Tercera sugerencia bloqueada',
+      description: 'Debe ser rechazada por límite semanal anti-spam de 2 propuestas.',
+      category: 'feature',
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(r3Blocked.status, 429);
+
+    // Con bypass QA creamos 2 más para probar el tope de 3 votos prioritarios
+    const r3 = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Recordatorio semanal de balance',
+      description: 'Enviar resumen semanal con saldo pendiente cada lunes por la mañana.',
+      category: 'feature',
+    }, ctx.funderToken, ctx.org1Id, { 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(r3.status, 201);
+    sug3Id = r3.data.id;
+
+    const r4 = await apiPost('/gobernanza/mejoras/sugerir', {
+      title: 'Filtro rápido por miembro en colectas',
+      description: 'Facilitar buscar aportes de un familiar específico en colectas grandes.',
+      category: 'improvement',
+    }, ctx.funderToken, ctx.org1Id, { 'X-Bypass-Rate-Limit': 'true' });
+    assert.equal(r4.status, 201);
+    sug4Id = r4.data.id;
+  });
+
+  await runTest('Mejoras', 'Votación (priority/support/reject), tope de 3 prioritarios y unicidad multimutual', async () => {
+    // Fundador marca 3 sugerencias como priority
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug1Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id)).status, 200);
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug2Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id)).status, 200);
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug3Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id)).status, 200);
+
+    // Intentar un 4to voto priority debe ser rechazado con 400
+    const fourth = await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug4Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id);
+    assert.equal(fourth.status, 400);
+
+    // Rechazar sug4 con motivo
+    const rej = await apiPost('/gobernanza/mejoras/vote', {
+      source: 'suggestion',
+      target_id: sug4Id,
+      vote: 'reject',
+      reason: 'Prefiero mantener la vista simple por ahora',
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(rej.status, 200);
+
+    // Verificar desde Org 2 que el voto es único por usuario (mismo conteo y my_vote)
+    const fromOrg2 = await apiGet('/gobernanza/mejoras', ctx.founderToken, ctx.org2Id);
+    assert.equal(fromOrg2.status, 200);
+    assert.equal(fromOrg2.data.my_priority_used, 3);
+    const s4 = fromOrg2.data.items.find((i) => i.source === 'suggestion' && i.id === sug4Id);
+    assert.ok(s4);
+    assert.equal(s4.my_vote, 'reject');
+    assert.equal(s4.counts.reject, 1);
+
+    // Retirar un voto priority libera el cupo
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug3Id, vote: 'none' }, ctx.founderToken, ctx.org1Id)).status, 200);
+    assert.equal((await apiPost('/gobernanza/mejoras/vote', { source: 'suggestion', target_id: sug4Id, vote: 'priority' }, ctx.founderToken, ctx.org1Id)).status, 200);
+  });
+
+  await runTest('Mejoras', 'Curación de sugerencias restringida al equipo dev y paso a implementadas', async () => {
+    const nonDev = await apiPost(`/gobernanza/mejoras/sugerencias/${sug1Id}/resolver`, {
+      status: 'implemented',
+    }, ctx.borrowerToken, ctx.org1Id);
+    assert.equal(nonDev.status, 403);
+
+    const devRes = await apiPost(`/gobernanza/mejoras/sugerencias/${sug1Id}/resolver`, {
+      status: 'implemented',
+      resolution_note: 'Incluido en la versión de prueba',
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(devRes.status, 200);
+
+    const listAfter = await apiGet('/gobernanza/mejoras', ctx.founderToken, ctx.org1Id);
+    assert.ok(listAfter.data.implemented.some((i) => i.source === 'suggestion' && i.id === sug1Id));
+  });
+
+  // ============================================================================
   // RESUMEN Y REPORTE FINAL
   // ============================================================================
   console.log(`\n${c.bold}${c.cyan}====================================================================${c.reset}`);

@@ -2,11 +2,11 @@
 Router de Gobernanza para MutualFam
 Maneja propuestas de ingreso y expulsión de miembros, votación, debate, defensa y resolución.
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Header
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from typing import List, Optional, Dict, Any
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 from civiccore.core.database import get_db
@@ -113,7 +113,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                     all_user_ids,
                     "🎉 Nuevo Miembro Admitido",
                     f"¡{target_name} ha sido admitido como nuevo miembro de la mutual!",
-                    {"proposal_id": proposal.id}
+                    {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "action": "proposal_approved"}
                 )
             elif proposal.proposal_type == ProposalType.EXPULSION:
                 notify_users(
@@ -121,7 +121,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                     all_user_ids,
                     "⚠️ Expulsión Aprobada",
                     f"{target_name} ha sido expulsado de la mutual.",
-                    {"proposal_id": proposal.id}
+                    {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "action": "expulsion_approved"}
                 )
                 if proposal.target_member_id:
                     motivo_text = f" Motivo: {proposal.content}" if proposal.content else ""
@@ -130,7 +130,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                         [proposal.target_member_id],
                         "⚠️ Membresía Revocada por la Asamblea",
                         f"La asamblea familiar ha aprobado tu expulsión de la mutual.{motivo_text}",
-                        {"proposal_id": proposal.id, "type": "expulsion"}
+                        {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "type": "expulsion", "action": "expelled"}
                     )
         elif proposal.status == ProposalStatus.REJECTED:
             if proposal.proposal_type == ProposalType.MEMBER_ADMISSION:
@@ -142,7 +142,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                     [proposal.author_id],
                     "🚫 Admisión Rechazada",
                     f"La propuesta de ingreso de {target_name} fue rechazada{veto_info}.",
-                    {"proposal_id": proposal.id}
+                    {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "action": "proposal_rejected"}
                 )
             elif proposal.proposal_type == ProposalType.EXPULSION:
                 reason_info = ""
@@ -153,7 +153,7 @@ def dispatch_proposal_resolution_notifications(db: Session, proposal: Proposal, 
                     all_user_ids,
                     "🛡️ Expulsión Rechazada",
                     f"La propuesta de expulsión de {target_name} fue rechazada{reason_info}. El miembro permanece activo.",
-                    {"proposal_id": proposal.id}
+                    {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": oid, "action": "expulsion_rejected"}
                 )
 
         notify_org(oid, "PROPUESTA_RESUELTA", {
@@ -517,7 +517,7 @@ def proponer_ingreso(
             other_user_ids,
             "📥 Debate de Ingreso",
             f"Se propuso el ingreso de {candidate_name}. Tienes {texto_dias} para debatir en asamblea.",
-            {"proposal_id": proposal.id, "type": "member_admission"}
+            {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": org.id, "type": "member_admission", "action": "proposal_created"}
         )
         notify_org(org.id, "PROPUESTA_CREADA", {"proposal_id": proposal.id, "type": "member_admission"})
 
@@ -635,7 +635,7 @@ def proponer_expulsion(
         other_user_ids,
         "⚠️ Propuesta de Expulsión",
         f"Se propuso la expulsión de {target_name}. Inicia período de {texto_dias} para debate y defensa.",
-        {"proposal_id": proposal.id, "type": "expulsion"}
+        {"tab": "Familia", "screen": "Family", "entity_type": "proposal", "entity_id": proposal.id, "proposal_id": proposal.id, "organization_id": org.id, "type": "expulsion", "action": "proposal_created"}
     )
     notify_org(org.id, "PROPUESTA_CREADA", {"proposal_id": proposal.id, "type": "expulsion"})
 
@@ -1100,3 +1100,433 @@ def get_miembros_expulsables(
                 "role": m.role
             })
     return res
+
+
+# ==============================================================================
+# ENCUESTA DE MEJORAS DE LA APP (GITHUB ISSUES + SUGERENCIAS DE SOCIOS)
+# ==============================================================================
+
+class ProductVoteRequest(BaseModel):
+    source: str  # 'github' | 'suggestion'
+    target_id: int
+    vote: str  # 'priority' | 'support' | 'reject' | 'none'
+    reason: Optional[str] = None
+
+
+class CreateSuggestionRequest(BaseModel):
+    title: str
+    description: str
+    category: str = "feature"  # 'feature' | 'improvement' | 'bug'
+
+
+class ResolveSuggestionRequest(BaseModel):
+    status: str  # 'promoted' | 'merged' | 'implemented' | 'rejected'
+    github_issue_number: Optional[int] = None
+    auto_create_github_issue: bool = False
+    resolution_note: Optional[str] = None
+
+
+@router.get("/mejoras")
+def get_product_mejoras(
+    force_refresh: bool = False,
+    current_org_member: dict = Depends(get_current_org_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Retorna los issues curados de GitHub + sugerencias de la comunidad con conteo de votos,
+    respetando el alcance configurado en PRODUCT_POLL_SCOPE.
+    """
+    from models import ProductSuggestion, ProductPollVote
+    from services.github_issues import (
+        get_poll_scope,
+        is_user_dev_team,
+        is_org_eligible_for_product_poll,
+        fetch_github_issues,
+        MAX_PRIORITY_VOTES,
+    )
+
+    org = current_org_member["organization"]
+    user = current_org_member["user"]
+    scope = get_poll_scope()
+    is_dev = is_user_dev_team(user)
+    eligible = is_org_eligible_for_product_poll(db, org.id if org else None, user)
+
+    if not eligible:
+        return {
+            "eligible": False,
+            "scope": scope,
+            "is_dev_team": is_dev,
+            "max_priority_votes": MAX_PRIORITY_VOTES,
+            "my_priority_used": 0,
+            "items": [],
+            "implemented": [],
+        }
+
+    gh_issues = fetch_github_issues(force_refresh=force_refresh)
+    suggestions = (
+        db.query(ProductSuggestion)
+        .order_by(ProductSuggestion.created_at.desc())
+        .all()
+    )
+    all_votes = db.query(ProductPollVote).all()
+
+    votes_by_key: dict = {}
+    for v in all_votes:
+        k = (v.target_type, v.target_id)
+        votes_by_key.setdefault(k, []).append(v)
+
+    def summarize_votes(target_type: str, target_id: int) -> dict:
+        vlist = votes_by_key.get((target_type, target_id), [])
+        p_cnt = sum(1 for v in vlist if v.vote == "priority")
+        s_cnt = sum(1 for v in vlist if v.vote == "support")
+        r_cnt = sum(1 for v in vlist if v.vote == "reject")
+        my_v = next((v for v in vlist if v.user_id == user.id), None)
+        reasons = [
+            {"reason": v.reason, "created_at": v.created_at.isoformat() if v.created_at else None}
+            for v in vlist
+            if v.vote == "reject" and v.reason and v.reason.strip()
+        ] if is_dev else []
+        return {
+            "counts": {"priority": p_cnt, "support": s_cnt, "reject": r_cnt},
+            "score": (p_cnt * 2) + s_cnt - (r_cnt * 2),
+            "my_vote": my_v.vote if my_v else None,
+            "my_reason": my_v.reason if my_v else None,
+            "reject_reasons": reasons,
+        }
+
+    open_items = []
+    implemented_items = []
+    open_keys = set()
+
+    for issue in gh_issues:
+        vinfo = summarize_votes("github", issue["number"])
+        entry = {
+            "key": f"github:{issue['number']}",
+            "source": "github",
+            "id": issue["number"],
+            "title": issue["title"],
+            "summary": issue["summary"],
+            "category": issue["category"],
+            "labels": issue["labels"],
+            "author_first_name": None,
+            "status": "implemented" if issue["state"] == "closed" else "open",
+            "github_issue_number": issue["number"],
+            "resolution_note": None,
+            "created_at": issue["created_at"],
+            **vinfo,
+        }
+        if issue["state"] == "open":
+            open_items.append(entry)
+            open_keys.add(("github", issue["number"]))
+        else:
+            implemented_items.append(entry)
+
+    for sug in suggestions:
+        if sug.status in ("promoted", "merged"):
+            # Ya vive como issue oficial de GitHub
+            continue
+        vinfo = summarize_votes("suggestion", sug.id)
+        author_first = sug.author.first_name if sug.author else "Socio"
+        entry = {
+            "key": f"suggestion:{sug.id}",
+            "source": "suggestion",
+            "id": sug.id,
+            "title": sug.title,
+            "summary": sug.description,
+            "category": sug.category,
+            "labels": ["Propuesta de socio"],
+            "author_first_name": author_first,
+            "status": sug.status,
+            "github_issue_number": sug.github_issue_number,
+            "resolution_note": sug.resolution_note,
+            "created_at": sug.created_at.isoformat() if sug.created_at else None,
+            **vinfo,
+        }
+        if sug.status == "open":
+            open_items.append(entry)
+            open_keys.add(("suggestion", sug.id))
+        elif sug.status == "implemented":
+            implemented_items.append(entry)
+
+    # Ordenar activas por score descendente, luego por cantidad de votos prioritarios
+    open_items.sort(key=lambda x: (x["score"], x["counts"]["priority"], x["counts"]["support"]), reverse=True)
+
+    my_priority_used = sum(
+        1 for v in all_votes
+        if v.user_id == user.id and v.vote == "priority" and (v.target_type, v.target_id) in open_keys
+    )
+
+    return {
+        "eligible": True,
+        "scope": scope,
+        "is_dev_team": is_dev,
+        "max_priority_votes": MAX_PRIORITY_VOTES,
+        "my_priority_used": my_priority_used,
+        "items": open_items,
+        "implemented": implemented_items,
+    }
+
+
+@router.post("/mejoras/vote")
+def vote_product_mejora(
+    req: ProductVoteRequest,
+    current_org_member: dict = Depends(get_current_org_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Registra, cambia o retira el voto único del usuario sobre un issue de GitHub o sugerencia.
+    Aplica tope de MAX_PRIORITY_VOTES (3) votos prioritarios activos simultáneos por usuario.
+    """
+    from models import ProductSuggestion, ProductPollVote
+    from services.github_issues import (
+        is_org_eligible_for_product_poll,
+        fetch_github_issues,
+        MAX_PRIORITY_VOTES,
+    )
+
+    org = current_org_member["organization"]
+    user = current_org_member["user"]
+    if not is_org_eligible_for_product_poll(db, org.id if org else None, user):
+        raise HTTPException(status_code=403, detail="Tu mutual actual no participa en la encuesta de mejoras de la app.")
+
+    source = (req.source or "").strip().lower()
+    if source not in ("github", "suggestion"):
+        raise HTTPException(status_code=400, detail="Origen de mejora inválido.")
+
+    vote_val = (req.vote or "").strip().lower()
+    if vote_val not in ("priority", "support", "reject", "none"):
+        raise HTTPException(status_code=400, detail="Tipo de voto inválido. Usa: priority, support, reject o none.")
+
+    if source == "suggestion":
+        sug = db.query(ProductSuggestion).filter(ProductSuggestion.id == req.target_id).first()
+        if not sug or sug.status != "open":
+            raise HTTPException(status_code=404, detail="La propuesta no existe o ya no está abierta a votación.")
+
+    existing = (
+        db.query(ProductPollVote)
+        .filter(
+            ProductPollVote.target_type == source,
+            ProductPollVote.target_id == req.target_id,
+            ProductPollVote.user_id == user.id,
+        )
+        .first()
+    )
+
+    if vote_val == "none":
+        if existing:
+            db.delete(existing)
+            db.commit()
+        return {"message": "Voto retirado.", "vote": None}
+
+    # Validar tope de 3 votos prioritarios activos
+    if vote_val == "priority" and (not existing or existing.vote != "priority"):
+        open_gh_nums = {i["number"] for i in fetch_github_issues() if i["state"] == "open"}
+        open_sug_ids = {
+            s.id for s in db.query(ProductSuggestion.id).filter(ProductSuggestion.status == "open").all()
+        }
+        my_priorities = (
+            db.query(ProductPollVote)
+            .filter(ProductPollVote.user_id == user.id, ProductPollVote.vote == "priority")
+            .all()
+        )
+        active_priorities = sum(
+            1 for v in my_priorities
+            if (v.target_type == "github" and v.target_id in open_gh_nums)
+            or (v.target_type == "suggestion" and v.target_id in open_sug_ids)
+        )
+        if active_priorities >= MAX_PRIORITY_VOTES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Ya usaste tus {MAX_PRIORITY_VOTES} votos de «Prioritario». Retira o cambia uno antes de marcar otro como prioritario.",
+            )
+
+    clean_reason = (req.reason or "").strip()[:400] if vote_val == "reject" else None
+
+    if existing:
+        existing.vote = vote_val
+        existing.reason = clean_reason
+        existing.organization_id = org.id if org else existing.organization_id
+        existing.updated_at = utcnow()
+    else:
+        db.add(
+            ProductPollVote(
+                target_type=source,
+                target_id=req.target_id,
+                user_id=user.id,
+                organization_id=org.id if org else None,
+                vote=vote_val,
+                reason=clean_reason,
+            )
+        )
+    db.commit()
+    return {"message": "Voto registrado correctamente.", "vote": vote_val}
+
+
+@router.post("/mejoras/sugerir", status_code=201)
+def create_product_suggestion(
+    req: CreateSuggestionRequest,
+    request: Request,
+    current_org_member: dict = Depends(get_current_org_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Permite a un socio proponer una nueva mejora/issue desde la app.
+    Se guarda localmente para votación inmediata (sin exponer datos privados en GitHub).
+    """
+    from models import ProductSuggestion, ProductPollVote
+    from services.github_issues import (
+        is_org_eligible_for_product_poll,
+        MAX_SUGGESTIONS_PER_WEEK,
+    )
+
+    org = current_org_member["organization"]
+    user = current_org_member["user"]
+    if not is_org_eligible_for_product_poll(db, org.id if org else None, user):
+        raise HTTPException(status_code=403, detail="Tu mutual actual no participa en las propuestas de mejora de la app.")
+
+    title = (req.title or "").strip()
+    description = (req.description or "").strip()
+    category = (req.category or "feature").strip().lower()
+    if len(title) < 5:
+        raise HTTPException(status_code=400, detail="El título debe tener al menos 5 caracteres.")
+    if len(description) < 10:
+        raise HTTPException(status_code=400, detail="Describe tu idea con al menos 10 caracteres.")
+    if category not in ("feature", "improvement", "bug"):
+        category = "feature"
+
+    bypass = is_qa_environment() and request.headers.get("X-Bypass-Rate-Limit") == "true"
+    if not bypass:
+        seven_days_ago = utcnow() - timedelta(days=7)
+        recent_count = (
+            db.query(ProductSuggestion)
+            .filter(
+                ProductSuggestion.author_id == user.id,
+                ProductSuggestion.created_at >= seven_days_ago,
+            )
+            .count()
+        )
+        if recent_count >= MAX_SUGGESTIONS_PER_WEEK:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Puedes proponer máximo {MAX_SUGGESTIONS_PER_WEEK} mejoras por semana para mantener la lista ordenada.",
+            )
+
+    sug = ProductSuggestion(
+        title=title[:200],
+        description=description[:1500],
+        category=category,
+        author_id=user.id,
+        organization_id=org.id if org else None,
+        status="open",
+    )
+    db.add(sug)
+    db.commit()
+    db.refresh(sug)
+
+    # Registrar voto inicial "support" del autor
+    db.add(
+        ProductPollVote(
+            target_type="suggestion",
+            target_id=sug.id,
+            user_id=user.id,
+            organization_id=org.id if org else None,
+            vote="support",
+        )
+    )
+    db.commit()
+
+    try:
+        cat_label = {"feature": "Nueva función", "improvement": "Mejora", "bug": "Reporte"}.get(category, category)
+        send_telegram_notification(
+            f"💡 <b>Nueva Propuesta de Mejora (#{sug.id})</b>\n\n"
+            f"🏷️ Categoría: {cat_label}\n"
+            f"👤 Propuesta por: {user.first_name} ({org.name if org else 'Mutual'})\n"
+            f"📌 <b>{sug.title}</b>\n\n"
+            f"<i>{sug.description[:300]}</i>"
+        )
+    except Exception:
+        pass
+
+    return {
+        "id": sug.id,
+        "title": sug.title,
+        "description": sug.description,
+        "category": sug.category,
+        "status": sug.status,
+        "message": "Tu propuesta ya está visible para votación.",
+    }
+
+
+@router.post("/mejoras/sugerencias/{suggestion_id}/resolver")
+def resolve_product_suggestion(
+    suggestion_id: int,
+    req: ResolveSuggestionRequest,
+    current_org_member: dict = Depends(get_current_org_member),
+    db: Session = Depends(get_db),
+):
+    """
+    Exclusivo del equipo de desarrollo: promueve una sugerencia a GitHub (migrando votos),
+    la fusiona con un issue existente, la marca implementada o la descarta con explicación.
+    """
+    from models import ProductSuggestion, ProductPollVote
+    from services.github_issues import is_user_dev_team, create_github_issue
+
+    user = current_org_member["user"]
+    if not is_user_dev_team(user):
+        raise HTTPException(status_code=403, detail="Solo el equipo de desarrollo puede curar o promover sugerencias.")
+
+    sug = db.query(ProductSuggestion).filter(ProductSuggestion.id == suggestion_id).first()
+    if not sug:
+        raise HTTPException(status_code=404, detail="Sugerencia no encontrada.")
+
+    new_status = (req.status or "").strip().lower()
+    if new_status not in ("promoted", "merged", "implemented", "rejected"):
+        raise HTTPException(status_code=400, detail="Estado inválido.")
+
+    issue_num = req.github_issue_number
+    if new_status == "promoted" and req.auto_create_github_issue and not issue_num:
+        body_clean = f"## Resumen\n\n{sug.description}\n\n*(Propuesta originada por la comunidad en Mutual Familiar)*"
+        issue_num = create_github_issue(sug.title, body_clean, labels=["encuesta"])
+        if not issue_num:
+            raise HTTPException(
+                status_code=400,
+                detail="No se pudo crear automáticamente en GitHub (verifica GITHUB_TOKEN) o indica el número de issue manualmente.",
+            )
+
+    # Migrar votos al issue de GitHub si se promovió o fusionó
+    if new_status in ("promoted", "merged") and issue_num:
+        sug_votes = (
+            db.query(ProductPollVote)
+            .filter(ProductPollVote.target_type == "suggestion", ProductPollVote.target_id == sug.id)
+            .all()
+        )
+        for sv in sug_votes:
+            already = (
+                db.query(ProductPollVote)
+                .filter(
+                    ProductPollVote.target_type == "github",
+                    ProductPollVote.target_id == issue_num,
+                    ProductPollVote.user_id == sv.user_id,
+                )
+                .first()
+            )
+            if not already:
+                sv.target_type = "github"
+                sv.target_id = issue_num
+                sv.updated_at = utcnow()
+            else:
+                db.delete(sv)
+
+    sug.status = new_status
+    sug.github_issue_number = issue_num
+    sug.resolution_note = (req.resolution_note or "").strip()[:400] or None
+    sug.updated_at = utcnow()
+    db.commit()
+
+    return {
+        "message": "Sugerencia actualizada correctamente.",
+        "id": sug.id,
+        "status": sug.status,
+        "github_issue_number": sug.github_issue_number,
+    }
+

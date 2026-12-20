@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore, useManifest, membershipApi } from '@civiccore/sdk';
-import { LogIn, Mail, Lock } from 'lucide-react';
+import { LogIn, Mail, Lock, KeyRound } from 'lucide-react';
 import { EnvBadge } from '../../components/Common/EnvBadge';
+import { AccountRecoveryModal } from '../../components/Common/AccountRecoveryModal';
 import { getEnvironmentConfig } from '../../utils/env';
 
 const Login = () => {
@@ -14,6 +15,7 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
 
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
@@ -153,7 +155,28 @@ const Login = () => {
           </button>
         </form>
 
-        <div className="text-center" style={{ marginTop: '1.5rem' }}>
+        <div className="text-center" style={{ marginTop: '1rem' }}>
+          <button
+            type="button"
+            onClick={() => setRecoveryOpen(true)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#38bdf8',
+              fontSize: '0.88rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+            }}
+          >
+            <KeyRound size={15} />
+            <span>¿Olvidaste tu contraseña o tu correo?</span>
+          </button>
+        </div>
+
+        <div className="text-center" style={{ marginTop: '1rem' }}>
           <p className="text-secondary">
             ¿No tienes cuenta?{' '}
             <Link to="/register" style={{ color: 'var(--accent-primary)', textDecoration: 'none' }}>
@@ -162,6 +185,15 @@ const Login = () => {
           </p>
         </div>
       </div>
+      <AccountRecoveryModal
+        isOpen={recoveryOpen}
+        onClose={() => setRecoveryOpen(false)}
+        initialEmail={email}
+        onRecovered={(recoveredEmail) => {
+          if (recoveredEmail) setEmail(recoveredEmail);
+          setPassword('');
+        }}
+      />
     </div>
   );
 };

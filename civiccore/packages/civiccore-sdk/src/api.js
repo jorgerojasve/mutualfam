@@ -131,6 +131,13 @@ export const authApi = {
   },
   register: (userData) => request('/membership/register', { method: 'POST', body: JSON.stringify(userData) }),
   me: () => request('/membership/me'),
+  forgotPassword: (email) => request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (email, code, new_password) => request('/auth/reset-password', { method: 'POST', body: JSON.stringify({ email, code, new_password }) }),
+  lookupEmailHint: (identifier) => request('/auth/lookup-email-hint', { method: 'POST', body: JSON.stringify({ identifier }) }),
+  changePassword: (current_password, new_password) => request('/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password, new_password }) }),
+  sendEmailVerification: (new_email = null) => request('/auth/send-email-verification', { method: 'POST', body: JSON.stringify(new_email ? { new_email } : {}) }),
+  confirmEmail: (code, new_email = null) => request('/auth/confirm-email', { method: 'POST', body: JSON.stringify(new_email ? { code, new_email } : { code }) }),
+  updateIdentifier: (identifier) => request('/auth/update-identifier', { method: 'POST', body: JSON.stringify({ identifier }) }),
 };
 
 // ─────────────────────────────────────────────
@@ -160,7 +167,8 @@ export const membershipApi = {
   cancelarBaja: () => request('/membership/withdrawal/cancel', { method: 'POST' }),
   estadoBaja: () => request('/membership/withdrawal/status'),
   estadoExpulsion: (memberId) => request(`/membership/expulsion/${memberId}`),
-  obtenerEventosOrganizacion: () => request('/membership/organization/events')
+  obtenerEventosOrganizacion: () => request('/membership/organization/events'),
+  getPersonalBalance: (scope = 'active_org') => request(`/membership/me/balance?scope=${encodeURIComponent(scope)}`),
 };
 
 // ─────────────────────────────────────────────
@@ -259,6 +267,10 @@ export const asambleasApi = {
     method: 'POST',
     body: JSON.stringify(payload)
   }),
+  getMejoras: (forceRefresh = false) => request(forceRefresh ? '/gobernanza/mejoras?force_refresh=true' : '/gobernanza/mejoras'),
+  votarMejora: (payload) => request('/gobernanza/mejoras/vote', { method: 'POST', body: JSON.stringify(payload) }),
+  proponerMejora: (payload) => request('/gobernanza/mejoras/sugerir', { method: 'POST', body: JSON.stringify(payload) }),
+  resolverSugerencia: (id, payload) => request(`/gobernanza/mejoras/sugerencias/${id}/resolver`, { method: 'POST', body: JSON.stringify(payload) }),
 };
 
 

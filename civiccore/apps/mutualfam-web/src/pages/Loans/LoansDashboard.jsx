@@ -1638,7 +1638,38 @@ export default function LoansDashboard() {
               }}
             >
               <div className="form-group" style={{ margin: 0 }}>
-                <label className="form-label">Monto a aportar (USD)</label>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '0.5rem' }}>
+                  <label className="form-label" style={{ margin: 0 }}>Monto a aportar (USD)</label>
+                  {(() => {
+                    const remainingUsd = Math.max(
+                      0,
+                      selectedLoan.amount_usd -
+                        ((selectedLoan.amount_pledged || 0) +
+                          (selectedLoan.amount_paid || 0) +
+                          (selectedLoan.amount_verified || 0))
+                    );
+                    if (remainingUsd <= 0) return null;
+                    const remainingStr = remainingUsd.toFixed(2);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setPledgeAmount(remainingStr)}
+                        style={{
+                          backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                          border: '1px solid rgba(56, 189, 248, 0.45)',
+                          color: '#38bdf8',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Prometer todo (${remainingStr})
+                      </button>
+                    );
+                  })()}
+                </div>
                 <input 
                   type="number" 
                   className="form-input"
@@ -1646,7 +1677,7 @@ export default function LoansDashboard() {
                   onChange={e => setPledgeAmount(e.target.value)}
                   placeholder="Ej: 25"
                   required 
-                  min="1"
+                  min="0.01"
                   step="any"
                 />
               </div>
