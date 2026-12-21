@@ -117,17 +117,21 @@ export const authApi = {
     });
 
     let rawText = '';
+    let data = null;
     try {
       rawText = await response.text();
-      const data = JSON.parse(rawText);
-      if (!response.ok) throw new Error(data?.detail || 'Credenciales incorrectas');
-      return data;
-    } catch (error) {
-      if (!response.ok) {
-        throw new Error(`Error del servidor (${response.status}):\n${rawText.slice(0, 200)}`);
-      }
-      throw error;
+      data = rawText ? JSON.parse(rawText) : null;
+    } catch (_) {
+      data = null;
     }
+    if (!response.ok) {
+      const msg =
+        (typeof data?.detail === 'string' && data.detail) ||
+        (data?.message) ||
+        (response.status === 401 ? 'Correo o contraseña incorrectos.' : `Error del servidor (${response.status})`);
+      throw new Error(msg);
+    }
+    return data;
   },
   register: (userData) => request('/membership/register', { method: 'POST', body: JSON.stringify(userData) }),
   me: () => request('/membership/me'),

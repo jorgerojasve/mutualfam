@@ -108,7 +108,24 @@ const Login = () => {
 
         {error && (
           <div className="form-group">
-            <div className="badge badge-orange w-full justify-center" style={{ padding: '0.75rem' }}>
+            <div
+              role="alert"
+              style={{
+                width: '100%',
+                padding: '0.75rem 0.9rem',
+                borderRadius: '12px',
+                backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                color: '#fca5a5',
+                fontSize: '0.85rem',
+                fontWeight: 500,
+                lineHeight: 1.4,
+                textAlign: 'center',
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
+                overflowWrap: 'anywhere',
+              }}
+            >
               {error}
             </div>
           </div>
