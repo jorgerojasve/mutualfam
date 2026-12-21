@@ -1237,9 +1237,16 @@ async function executeTestSuite() {
     assert.equal(badRes.status, 400);
 
     // Eliminar suscripción
-    const delRes = await apiDelete(`/membership/web-push/subscribe?endpoint=${encodeURIComponent(testEndpoint)}`, ctx.founderToken, ctx.org1Id);
-    assert.equal(delRes.status, 200);
-    assert.equal(delRes.data.deleted, 1);
+    const delHttp = await fetch(`${API_BASE}/membership/web-push/subscribe?endpoint=${encodeURIComponent(testEndpoint)}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${ctx.founderToken}`,
+        'X-Organization-ID': String(ctx.org1Id),
+      },
+    });
+    const delData = await delHttp.json();
+    assert.equal(delHttp.status, 200);
+    assert.equal(delData.deleted, 1);
   });
 
   // ============================================================================
