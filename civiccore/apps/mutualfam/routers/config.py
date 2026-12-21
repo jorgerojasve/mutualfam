@@ -204,6 +204,36 @@ def get_latest_release_info():
     info["phase_label"] = phase_summary["phase_label"]
     info["app_phase"] = phase_summary
 
+    # Modo Migración PWA: permite dirigir el UpdateModal del APK actual a la vista /instalar
+    # de la Web App Instalable (activado por defecto en QA para piloto realista; en Prod bajo env var).
+    pwa_env = os.getenv("PWA_MIGRATION_ENABLED", "").strip().lower()
+    pwa_migration_enabled = (
+        pwa_env in ("1", "true", "yes", "on")
+        if pwa_env
+        else is_qa
+    )
+    if pwa_migration_enabled:
+        default_pwa_url = (
+            "https://mutualfam-qa.vercel.app/instalar"
+            if is_qa
+            else "https://mutualfam.vercel.app/instalar"
+        )
+        info["pwa_migration"] = True
+        info["latest_version"] = os.getenv("PWA_MIGRATION_VERSION", "1.1.95")
+        info["download_url"] = os.getenv("PWA_INSTALL_URL", default_pwa_url)
+        info["is_compiling"] = False
+        info["pending_version"] = None
+        info.pop("error", None)
+        info["release_notes"] = os.getenv(
+            "PWA_MIGRATION_NOTES",
+            "¡MutualFam evoluciona a App Instalable instantánea!\n"
+            "• Se instala en 2 segundos desde Chrome (ocupa menos de 2 MB, sin descargar 87 MB).\n"
+            "• Recibe notificaciones push igual que antes.\n"
+            "• Se actualiza sola para siempre: nunca más tendrás que descargar archivos APK."
+        )
+    else:
+        info["pwa_migration"] = False
+
     return info
 
 @router.get("/")
