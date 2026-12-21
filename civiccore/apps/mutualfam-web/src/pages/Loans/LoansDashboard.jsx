@@ -762,8 +762,8 @@ export default function LoansDashboard() {
               onClick={handleOpenConfig}
               style={{
                 backgroundColor: 'transparent',
-                border: '1px solid #3b82f6',
-                color: '#3b82f6',
+                border: '1px solid var(--accent-primary)',
+                color: 'var(--accent-primary)',
                 borderRadius: '8px',
                 padding: '6px 12px',
                 fontSize: '0.85rem',
@@ -777,7 +777,7 @@ export default function LoansDashboard() {
               type="button"
               onClick={handleOpenLoanRequest}
               style={{
-                backgroundColor: '#2563eb',
+                backgroundColor: 'var(--accent-primary)',
                 border: 'none',
                 color: '#ffffff',
                 borderRadius: '8px',
@@ -785,7 +785,6 @@ export default function LoansDashboard() {
                 fontSize: '0.85rem',
                 fontWeight: '600',
                 cursor: 'pointer',
-                boxShadow: '0 4px 10px rgba(37, 99, 235, 0.4)',
               }}
             >
               Pedir
@@ -814,8 +813,8 @@ export default function LoansDashboard() {
           style={{
             background: 'transparent',
             border: 'none',
-            borderBottom: filter === 'active' ? '2px solid #3b82f6' : '2px solid transparent',
-            color: filter === 'active' ? '#3b82f6' : '#94a3b8',
+            borderBottom: filter === 'active' ? '2px solid var(--accent-primary)' : '2px solid transparent',
+            color: filter === 'active' ? 'var(--accent-primary)' : '#94a3b8',
             fontWeight: '700',
             fontSize: '1rem',
             padding: '0.5rem 0.25rem',
@@ -830,8 +829,8 @@ export default function LoansDashboard() {
           style={{
             background: 'transparent',
             border: 'none',
-            borderBottom: filter === 'history' ? '2px solid #3b82f6' : '2px solid transparent',
-            color: filter === 'history' ? '#3b82f6' : '#94a3b8',
+            borderBottom: filter === 'history' ? '2px solid var(--accent-primary)' : '2px solid transparent',
+            color: filter === 'history' ? 'var(--accent-primary)' : '#94a3b8',
             fontWeight: '700',
             fontSize: '1rem',
             padding: '0.5rem 0.25rem',

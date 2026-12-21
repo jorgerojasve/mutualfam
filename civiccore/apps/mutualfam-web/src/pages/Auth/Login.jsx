@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore, useManifest, membershipApi } from '@civiccore/sdk';
-import { LogIn, Mail, Lock, KeyRound } from 'lucide-react';
+import { KeyRound, HelpCircle } from 'lucide-react';
 import { EnvBadge } from '../../components/Common/EnvBadge';
 import { AccountRecoveryModal } from '../../components/Common/AccountRecoveryModal';
 import { getEnvironmentConfig } from '../../utils/env';
+
+const SUPPORT_EMAIL = 'mutualfam@gmail.com';
 
 const Login = () => {
   const { login, isAuthenticated } = useAuthStore();
@@ -13,6 +15,7 @@ const Login = () => {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -34,9 +37,8 @@ const Login = () => {
     setError(null);
     setIsLoading(true);
     try {
-      await login(email, password);
-      
-      // Auto-join si había una invitación pendiente
+      await login(email.trim(), password);
+
       const pendingToken = (() => {
         try { return localStorage.getItem('pending_join_token'); } catch (_) { return null; }
       })();
@@ -51,11 +53,10 @@ const Login = () => {
           navigate('/loans', { replace: true });
           return;
         } catch (joinErr) {
-          console.warn("Auto-join post-login error:", joinErr);
+          console.warn('Auto-join post-login error:', joinErr);
         }
       }
 
-      // Comprobar si el usuario tiene mutuales
       const authState = useAuthStore.getState();
       const orgs = authState.organizations || [];
       if (orgs.length === 0) {
@@ -67,47 +68,57 @@ const Login = () => {
         navigate(stored ? '/loans' : '/select-mutual', { replace: true });
       }
     } catch (err) {
-      setError(err?.message || "Error al iniciar sesión");
+      setError(err?.message || 'Error al iniciar sesión');
     } finally {
       setIsLoading(false);
     }
   };
 
+  const handleSupportEmail = () => {
+    const subject = encodeURIComponent('[MutualFam] Problema para ingresar');
+    const body = encodeURIComponent(
+      `Hola equipo Mutual Familiar,\n\nTengo problemas para ingresar a mi cuenta (${email || 'sin correo ingresado'}).\n\nDetalle:\n`
+    );
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
+  };
+
+  const inputStyle = {
+    width: '100%',
+    padding: '0.85rem 1rem',
+    backgroundColor: 'var(--bg-primary)',
+    border: '1px solid var(--card-border)',
+    borderRadius: '12px',
+    color: '#f8fafc',
+    fontSize: '16px',
+    outline: 'none',
+    boxSizing: 'border-box',
+  };
+
   return (
     <div className="auth-container">
-      <div className="glass-card auth-card animate-slide-up" style={manifest.coverImage ? { backgroundImage: `url(${manifest.coverImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}>
+      <div
+        className="glass-card auth-card animate-slide-up"
+        style={manifest.coverImage ? { backgroundImage: `url(${manifest.coverImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
+      >
         <div className="auth-logo">
           <img
             src={envConfig.isQA ? '/logo-qa.png' : '/logo.png'}
             alt="Mutual Familiar"
-            style={{ width: '72px', height: '72px', borderRadius: '16px', marginBottom: '12px', objectFit: 'contain' }}
+            style={{ width: '74px', height: '74px', borderRadius: '18px', marginBottom: '10px', objectFit: 'contain' }}
           />
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center' }}>
-            <h2 className="text-gradient" style={{ fontSize: '1.6rem', margin: 0, fontWeight: 700 }}>Mutual Familiar</h2>
-            <EnvBadge size="medium" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <h2 style={{ fontSize: '1.55rem', margin: 0, fontWeight: 700, color: '#f8fafc', letterSpacing: '-0.02em' }}>
+              Mutual Familiar
+            </h2>
+            <span className="badge-beta" style={{ padding: '3px 9px', fontSize: '11px' }}>
+              • BETA
+            </span>
+            <EnvBadge size="small" />
           </div>
-          <p className="text-muted" style={{ marginTop: '4px' }}>{envConfig.tagline || 'Acceso a la Plataforma'}</p>
         </div>
 
-        {!envConfig.isProd && (
-          <div style={{
-            backgroundColor: envConfig.bgColor,
-            border: `1px solid ${envConfig.borderColor}`,
-            color: envConfig.color,
-            borderRadius: 'var(--radius-md)',
-            padding: '0.6rem 0.9rem',
-            fontSize: '0.8rem',
-            marginBottom: '1.25rem',
-            textAlign: 'center',
-            fontWeight: 500,
-            lineHeight: 1.4,
-          }}>
-            {envConfig.bannerText}
-          </div>
-        )}
-
         {error && (
-          <div className="form-group">
+          <div style={{ marginBottom: '1rem' }}>
             <div
               role="alert"
               style={{
@@ -132,47 +143,65 @@ const Login = () => {
         )}
 
         <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label className="form-label">Correo Electrónico</label>
-            <div style={{ position: 'relative' }}>
-              <Mail className="text-muted" size={18} style={{ position: 'absolute', top: '12px', left: '12px' }} />
-              <input 
-                type="email" 
-                className="form-input" 
-                style={{ paddingLeft: '2.5rem' }}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
+          <div style={{ marginBottom: '0.85rem' }}>
+            <input
+              type="email"
+              style={inputStyle}
+              placeholder="Correo electrónico"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              required
+            />
           </div>
 
-          <div className="form-group">
-            <label className="form-label">Contraseña</label>
-            <div style={{ position: 'relative' }}>
-              <Lock className="text-muted" size={18} style={{ position: 'absolute', top: '12px', left: '12px' }} />
-              <input 
-                type="password" 
-                className="form-input" 
-                style={{ paddingLeft: '2.5rem' }}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
+          <div style={{ marginBottom: '1.25rem', position: 'relative' }}>
+            <input
+              type={showPassword ? 'text' : 'password'}
+              style={{ ...inputStyle, paddingRight: '5.2rem' }}
+              placeholder="Contraseña"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              style={{
+                position: 'absolute',
+                right: '12px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'none',
+                border: 'none',
+                color: '#94a3b8',
+                fontSize: '0.88rem',
+                fontWeight: 500,
+                cursor: 'pointer',
+                padding: '4px 6px',
+              }}
+            >
+              {showPassword ? 'Ocultar' : 'Mostrar'}
+            </button>
           </div>
 
-          <button 
-            type="submit" 
-            className="btn btn-primary w-full" 
-            style={{ marginTop: '1.5rem', padding: '0.75rem' }}
+          <button
+            type="submit"
+            className="btn btn-primary w-full"
+            style={{
+              padding: '0.9rem 1rem',
+              borderRadius: '12px',
+              fontSize: '1rem',
+              fontWeight: 700,
+            }}
             disabled={isLoading}
           >
             {isLoading ? 'Autenticando...' : 'Iniciar Sesión'}
           </button>
         </form>
 
-        <div className="text-center" style={{ marginTop: '1rem' }}>
+        <div className="text-center" style={{ marginTop: '1.25rem' }}>
           <button
             type="button"
             onClick={() => setRecoveryOpen(true)}
@@ -180,11 +209,12 @@ const Login = () => {
               background: 'none',
               border: 'none',
               color: '#38bdf8',
-              fontSize: '0.88rem',
+              fontSize: '0.9rem',
               fontWeight: 600,
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
+              justifyContent: 'center',
               gap: '0.4rem',
             }}
           >
@@ -193,23 +223,46 @@ const Login = () => {
           </button>
         </div>
 
-        <div className="text-center" style={{ marginTop: '1rem' }}>
-          <p className="text-secondary">
-            ¿No tienes cuenta?{' '}
-            <Link to="/register" style={{ color: 'var(--accent-primary)', textDecoration: 'none' }}>
-              Regístrate aquí
-            </Link>
-          </p>
+        <div className="text-center" style={{ marginTop: '1.15rem' }}>
+          <Link
+            to="/register"
+            style={{
+              color: '#94a3b8',
+              fontSize: '0.92rem',
+              textDecoration: 'underline',
+              textUnderlineOffset: '3px',
+            }}
+          >
+            ¿No tienes cuenta? Regístrate
+          </Link>
+        </div>
+
+        <div className="text-center" style={{ marginTop: '1.4rem' }}>
+          <button
+            type="button"
+            onClick={handleSupportEmail}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#64748b',
+              fontSize: '0.82rem',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.35rem',
+            }}
+          >
+            <HelpCircle size={14} />
+            <span>¿Problemas para ingresar? Contactar a soporte</span>
+          </button>
         </div>
       </div>
+
       <AccountRecoveryModal
         isOpen={recoveryOpen}
         onClose={() => setRecoveryOpen(false)}
         initialEmail={email}
-        onRecovered={(recoveredEmail) => {
-          if (recoveredEmail) setEmail(recoveredEmail);
-          setPassword('');
-        }}
       />
     </div>
   );
