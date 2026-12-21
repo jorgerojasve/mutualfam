@@ -1,5 +1,5 @@
 /* MutualFam PWA Service Worker (Cache + Web Push VAPID + Deep-Link Navigation) */
-const CACHE_NAME = 'mutualfam-pwa-v4';
+const CACHE_NAME = 'mutualfam-pwa-v5';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/logo.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {

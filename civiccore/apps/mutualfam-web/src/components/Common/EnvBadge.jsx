@@ -60,25 +60,49 @@ export function EnvTopBanner() {
     return null;
   }
 
+  const compactText = config.isQA
+    ? '🧪 ENTORNO DE PRUEBAS (QA) • DATOS AISLADOS'
+    : '🛠️ ENTORNO DE DESARROLLO (DEV) • LOCAL';
+
   return (
     <div
       style={{
-        backgroundColor: config.bgColor,
-        borderBottom: `1px solid ${config.borderColor}`,
-        color: config.color,
-        padding: '0.45rem 1rem',
-        fontSize: '0.8rem',
-        fontWeight: 600,
-        textAlign: 'center',
-        letterSpacing: '0.02em',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '0.5rem',
+        backgroundColor: 'var(--header-bg)',
+        padding: '6px 16px 2px 16px',
         zIndex: 50,
       }}
     >
-      <span>{config.bannerText}</span>
+      <div
+        style={{
+          backgroundColor: config.bgColor,
+          border: `1px solid ${config.borderColor}`,
+          color: config.color,
+          borderRadius: '9999px',
+          padding: '4px 12px',
+          fontSize: '0.68rem',
+          fontWeight: 700,
+          textAlign: 'center',
+          letterSpacing: '0.04em',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '0.4rem',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        <span
+          style={{
+            width: '6px',
+            height: '6px',
+            borderRadius: '50%',
+            backgroundColor: config.color,
+            flexShrink: 0,
+          }}
+        />
+        <span>{compactText}</span>
+      </div>
     </div>
   );
 }

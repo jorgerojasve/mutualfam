@@ -715,20 +715,20 @@ export default function LoansDashboard() {
     <div className="glass-panel page-panel animate-fade-in" style={{ padding: '1.25rem 1rem' }}>
       {/* Header homologado con Android */}
       <div style={{
-        paddingBottom: '0.875rem',
+        paddingBottom: '0.7rem',
         borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-        marginBottom: '1rem',
+        marginBottom: '0.7rem',
       }}>
         <div style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '0.75rem',
+          gap: '0.5rem',
           flexWrap: 'wrap',
-          marginBottom: '0.5rem',
+          marginBottom: '0.35rem',
         }}>
           <h1 style={{
-            fontSize: '1.75rem',
+            fontSize: '1.55rem',
             fontWeight: '700',
             color: '#f8fafc',
             margin: 0,
@@ -803,9 +803,9 @@ export default function LoansDashboard() {
       {/* Subtabs Vigentes / Historial homologadas con Android */}
       <div style={{
         display: 'flex',
-        gap: '1.5rem',
+        gap: '1.25rem',
         borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-        marginBottom: '1.25rem',
+        marginBottom: '0.9rem',
       }}>
         <button
           type="button"
@@ -816,8 +816,8 @@ export default function LoansDashboard() {
             borderBottom: filter === 'active' ? '2px solid var(--accent-primary)' : '2px solid transparent',
             color: filter === 'active' ? 'var(--accent-primary)' : '#94a3b8',
             fontWeight: '700',
-            fontSize: '1rem',
-            padding: '0.5rem 0.25rem',
+            fontSize: '0.95rem',
+            padding: '0.4rem 0.2rem',
             cursor: 'pointer',
           }}
         >
@@ -832,8 +832,8 @@ export default function LoansDashboard() {
             borderBottom: filter === 'history' ? '2px solid var(--accent-primary)' : '2px solid transparent',
             color: filter === 'history' ? 'var(--accent-primary)' : '#94a3b8',
             fontWeight: '700',
-            fontSize: '1rem',
-            padding: '0.5rem 0.25rem',
+            fontSize: '0.95rem',
+            padding: '0.4rem 0.2rem',
             cursor: 'pointer',
           }}
         >
@@ -909,37 +909,91 @@ export default function LoansDashboard() {
                 if (loan.status === 'repaid') statusLabel = 'Saldado ✅';
                 if (loan.status === 'cancelled') statusLabel = 'Cancelado';
 
+                const acceptedMethods = (() => {
+                  try {
+                    if (Array.isArray(loan.accepted_payment_methods)) return loan.accepted_payment_methods;
+                    if (typeof loan.accepted_payment_methods === 'string' && loan.accepted_payment_methods.trim()) {
+                      return JSON.parse(loan.accepted_payment_methods);
+                    }
+                  } catch (_) {}
+                  return [];
+                })();
+
                 return (
-                  <div key={loan.id} className="glass-card flex flex-col justify-between" style={{ padding: '1.5rem', gap: '1.25rem' }}>
+                  <div
+                    key={loan.id}
+                    className="glass-card flex flex-col justify-between"
+                    style={{
+                      padding: '1rem',
+                      gap: '0.85rem',
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid var(--card-border)',
+                      borderRadius: '16px',
+                    }}
+                  >
                     <div>
-                      <div className="flex justify-between items-start" style={{ marginBottom: '1rem' }}>
-                        <span className={`badge ${isFullyFunded ? 'badge-green' : percentage > 0 ? 'badge-blue' : 'badge-blue'}`}>
+                      <div className="flex justify-between items-center" style={{ marginBottom: '0.65rem' }}>
+                        <span
+                          className={`badge ${isFullyFunded ? 'badge-green' : 'badge-blue'}`}
+                          style={{
+                            textTransform: 'none',
+                            letterSpacing: '0.01em',
+                            fontSize: '0.74rem',
+                            padding: '3px 10px',
+                            fontWeight: 600,
+                          }}
+                        >
                           {statusLabel}
                         </span>
-                        <span className="text-gradient" style={{ fontSize: '1.75rem', fontWeight: 'bold' }}>${loan.amount_usd}</span>
+                        <span style={{ fontSize: '1.4rem', fontWeight: 700, color: '#f8fafc' }}>${loan.amount_usd}</span>
                       </div>
-                      <h3 style={{ fontSize: '1.25rem', fontWeight: '600', marginBottom: '0.5rem' }}>{loan.requester_name}</h3>
-                      <p className="text-secondary" style={{ fontSize: '0.95rem', lineHeight: '1.5' }}>{loan.motive}</p>
+                      <h3 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#f8fafc', marginBottom: '0.2rem' }}>{loan.requester_name}</h3>
+                      <p className="text-secondary" style={{ fontSize: '0.88rem', lineHeight: '1.4' }}>{loan.motive}</p>
                       
                       {loan.estimated_repayment_date && (
-                        <p style={{ color: 'var(--accent-secondary)', marginTop: '0.75rem', fontSize: '0.9rem', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <span style={{ fontSize: '1.2rem' }}>🗓</span> Lo paga el: {new Date(loan.estimated_repayment_date).toLocaleDateString()}
+                        <p style={{ color: '#818cf8', marginTop: '0.5rem', fontSize: '0.82rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <span style={{ fontSize: '0.95rem' }}>📅</span> Lo paga el: {String(loan.estimated_repayment_date).slice(0, 10)}
                         </p>
                       )}
 
+                      {acceptedMethods.length > 0 && (
+                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.45rem', fontSize: '0.78rem', color: '#94a3b8' }}>
+                          <span>Acepta:</span>
+                          {acceptedMethods.map((m) => (
+                            <span
+                              key={m}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.25rem',
+                                padding: '2px 8px',
+                                borderRadius: '8px',
+                                border: '1px solid rgba(56, 189, 248, 0.35)',
+                                backgroundColor: 'rgba(56, 189, 248, 0.08)',
+                                color: '#38bdf8',
+                                fontWeight: 600,
+                                fontSize: '0.75rem',
+                              }}
+                            >
+                              {m}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
                       {/* Resumen de aportes */}
-                      <div style={{ marginTop: '0.85rem', padding: '0.75rem', backgroundColor: 'rgba(255, 255, 255, 0.03)', borderRadius: '8px', fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span className="text-secondary">📢 Prometido:</span>
-                          <span style={{ fontWeight: '600' }}>${loan.amount_pledged || 0}</span>
+                      <div style={{ marginTop: '0.65rem', padding: '0.65rem 0.8rem', backgroundColor: 'var(--bg-primary)', borderRadius: '10px', fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#e2e8f0' }}>
+                          <span>📢</span>
+                          <span>Prometido: <strong>${loan.amount_pledged || 0}</strong></span>
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span className="text-secondary">💸 Pagado:</span>
-                          <span style={{ fontWeight: '600' }}>${loan.amount_paid || 0}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#e2e8f0' }}>
+                          <span>💸</span>
+                          <span>Pagado: <strong>${loan.amount_paid || 0}</strong></span>
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span className="text-secondary">✅ Validado:</span>
-                          <span style={{ fontWeight: '600' }}>${loan.amount_verified || 0}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#e2e8f0' }}>
+                          <span>✅</span>
+                          <span>Validado: <strong>${loan.amount_verified || 0}</strong></span>
                         </div>
                       </div>
 
