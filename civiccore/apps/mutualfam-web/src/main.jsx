@@ -6,6 +6,9 @@ import './index.css';
 import { initCivicCore } from '@civiccore/sdk';
 import manifest from './manifest.js';
 import { getEnvironmentConfig } from './utils/env.js';
+import { initPwaInstallListener } from './utils/pwaInstall.js';
+
+initPwaInstallListener();
 
 // Título y Favicon dinámicos según el entorno
 const envConfig = getEnvironmentConfig();
@@ -23,6 +26,11 @@ if (faviconEl) {
 const appleTouchIconEl = document.getElementById('apple-touch-icon');
 if (appleTouchIconEl) {
   appleTouchIconEl.href = envConfig.isQA ? '/favicon-qa.png' : '/favicon.png';
+}
+
+const manifestEl = document.getElementById('app-manifest');
+if (manifestEl && envConfig.isQA) {
+  manifestEl.href = '/manifest-qa.webmanifest';
 }
 
 // Atributo data-env en <html> para tematización CSS (Opción C Híbrida)

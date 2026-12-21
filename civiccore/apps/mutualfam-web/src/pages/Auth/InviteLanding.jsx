@@ -19,6 +19,7 @@ import {
 import './InviteLanding.css';
 import { EnvBadge } from '../../components/Common/EnvBadge';
 import { getEnvironmentConfig } from '../../utils/env';
+import { getDeferredInstallPrompt, subscribeInstallPrompt, triggerPwaInstall } from '../../utils/pwaInstall';
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || 'https://mutualfam-backend.fly.dev/api/v1')
   .toString()
@@ -186,6 +187,7 @@ export default function InviteLanding() {
   const [googleDeviceInfo, setGoogleDeviceInfo] = useState({ isAndroid: false, hasGoogleLikelihood: false });
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [downloadPhase, setDownloadPhase] = useState('idle'); // idle | downloading | complete
+  const [pwaPrompt, setPwaPrompt] = useState(() => getDeferredInstallPrompt());
   const progressTimerRef = useRef(null);
   const downloadCooldownRef = useRef(false);
   const toastTimer = useRef(null);
@@ -197,6 +199,7 @@ export default function InviteLanding() {
       pageRef.current.scrollTop = 0;
     }
     window.scrollTo(0, 0);
+    return subscribeInstallPrompt((ev) => setPwaPrompt(ev));
   }, []);
 
   useEffect(() => {
@@ -670,6 +673,57 @@ export default function InviteLanding() {
                       </ol>
                     </div>
                   </details>
+                </div>
+
+                {/* Opción Rápida: Web App Instalable (PWA sin APK de 87 MB) */}
+                <div className="il-method-card" style={{ border: '1px solid rgba(16, 185, 129, 0.35)', background: 'rgba(6, 78, 59, 0.18)' }}>
+                  <div className="il-method-header">
+                    <span className="il-method-tag" style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#6ee7b7' }}>
+                      ⚡ Sin descargar 87 MB (Piloto PWA)
+                    </span>
+                    <span className="il-method-badge-google">
+                      🌐 Web App Instalable
+                    </span>
+                  </div>
+                  <h3 className="il-method-title">Instalar directo desde Chrome (1 toque)</h3>
+                  <p className="il-method-desc">
+                    Se instala en segundos con su ícono oficial, ocupa menos de 2 MB, recibe notificaciones push y siempre está actualizada sin bajar APK.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    {pwaPrompt && (
+                      <button
+                        type="button"
+                        id="install-pwa-btn"
+                        className="il-btn il-btn--primary"
+                        style={{ width: '100%', background: 'linear-gradient(135deg, #10b981, #059669)' }}
+                        onClick={async () => {
+                          if (token) {
+                            try { localStorage.setItem('pending_join_token', token); } catch (_) {}
+                          }
+                          const res = await triggerPwaInstall();
+                          if (res?.outcome === 'accepted') {
+                            showToast('¡Instalando MutualFam en tu pantalla de inicio!');
+                          }
+                        }}
+                      >
+                        <Sparkles size={17} aria-hidden="true" />
+                        <span>Instalar App ahora (1 toque)</span>
+                      </button>
+                    )}
+                    <a
+                      href={token ? `/register?token=${encodeURIComponent(token)}` : '/login'}
+                      onClick={() => {
+                        if (token) {
+                          try { localStorage.setItem('pending_join_token', token); } catch (_) {}
+                        }
+                      }}
+                      className="il-btn il-btn--secondary"
+                      style={{ width: '100%' }}
+                    >
+                      <Globe size={16} aria-hidden="true" />
+                      <span>{token ? 'Abrir Web App y Registrarme' : 'Abrir Web App ahora'}</span>
+                    </a>
+                  </div>
                 </div>
 
                 {/* Opción Alternativa: Firebase App Distribution (Para Testers Avanzados) */}

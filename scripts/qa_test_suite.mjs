@@ -1192,6 +1192,57 @@ async function executeTestSuite() {
   });
 
   // ============================================================================
+  // SUITE 14: Web Push VAPID (PWA Android Chrome & iOS Safari 16.4+)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 14: Web Push VAPID (PWA)${c.reset}`);
+
+  await runTest('WebPush', 'GET /membership/web-push/vapid-public-key entrega clave pública VAPID válida', async () => {
+    const res = await apiGet('/membership/web-push/vapid-public-key');
+    assert.equal(res.status, 200);
+    assert.equal(res.data.enabled, true);
+    assert.equal(typeof res.data.public_key, 'string');
+    assert.ok(res.data.public_key.length >= 80, `Clave VAPID demasiado corta: ${res.data.public_key.length}`);
+  });
+
+  await runTest('WebPush', 'POST y DELETE /membership/web-push/subscribe registran, actualizan y eliminan suscripción', async () => {
+    const testEndpoint = `https://fcm.googleapis.com/fcm/send/qa-test-${Date.now()}`;
+    const subRes = await apiPost('/membership/web-push/subscribe', {
+      endpoint: testEndpoint,
+      keys: {
+        p256dh: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
+        auth: 'tBHItJI5svbpez7KI4CCXg',
+      },
+      user_agent: 'QA-Test-Suite/1.0',
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(subRes.status, 200);
+    assert.equal(subRes.data.status, 'subscribed');
+
+    // Re-suscripción idempotente sobre el mismo endpoint
+    const subRes2 = await apiPost('/membership/web-push/subscribe', {
+      endpoint: testEndpoint,
+      keys: {
+        p256dh: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
+        auth: 'tBHItJI5svbpez7KI4CCXg',
+      },
+      user_agent: 'QA-Test-Suite/1.1',
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(subRes2.status, 200);
+    assert.equal(subRes2.data.id, subRes.data.id);
+
+    // Rechazar endpoint no-HTTPS
+    const badRes = await apiPost('/membership/web-push/subscribe', {
+      endpoint: 'http://insecure.example.com/push',
+      keys: { p256dh: 'abc', auth: 'def' },
+    }, ctx.founderToken, ctx.org1Id);
+    assert.equal(badRes.status, 400);
+
+    // Eliminar suscripción
+    const delRes = await apiDelete(`/membership/web-push/subscribe?endpoint=${encodeURIComponent(testEndpoint)}`, ctx.founderToken, ctx.org1Id);
+    assert.equal(delRes.status, 200);
+    assert.equal(delRes.data.deleted, 1);
+  });
+
+  // ============================================================================
   // RESUMEN Y REPORTE FINAL
   // ============================================================================
   console.log(`\n${c.bold}${c.cyan}====================================================================${c.reset}`);

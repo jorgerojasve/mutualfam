@@ -169,6 +169,10 @@ export const membershipApi = {
   estadoExpulsion: (memberId) => request(`/membership/expulsion/${memberId}`),
   obtenerEventosOrganizacion: () => request('/membership/organization/events'),
   getPersonalBalance: (scope = 'active_org') => request(`/membership/me/balance?scope=${encodeURIComponent(scope)}`),
+  getVapidPublicKey: () => request('/membership/web-push/vapid-public-key'),
+  subscribeWebPush: (payload) => request('/membership/web-push/subscribe', { method: 'POST', body: JSON.stringify(payload) }),
+  unsubscribeWebPush: (endpoint) => request(`/membership/web-push/subscribe?endpoint=${encodeURIComponent(endpoint)}`, { method: 'DELETE' }),
+  testWebPush: () => request('/membership/web-push/test', { method: 'POST' }),
 };
 
 // ─────────────────────────────────────────────
