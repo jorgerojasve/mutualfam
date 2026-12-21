@@ -150,7 +150,7 @@ export function AccountRecoveryModal({ isOpen, onClose, initialEmail = '', onRec
           overflowY: 'auto',
           padding: '1.5rem',
           borderRadius: '16px',
-          backgroundColor: '#1e293b',
+          backgroundColor: 'var(--bg-secondary)',
           border: '1px solid rgba(148, 163, 184, 0.2)',
         }}
       >
@@ -503,3 +503,4 @@ export function AccountRecoveryModal({ isOpen, onClose, initialEmail = '', onRec
 }
 
 export default AccountRecoveryModal;
+

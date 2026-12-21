@@ -213,7 +213,7 @@ export default function CashPayrollInput({
           placeholder="Ej: MB12345678A ($100), LB98765432B ($50)"
           style={{
             width: '100%',
-            backgroundColor: '#0f172a',
+            backgroundColor: 'var(--bg-primary)',
             border: '1px solid #334155',
             borderRadius: '8px',
             padding: '8px 10px',
@@ -240,7 +240,7 @@ export default function CashPayrollInput({
           placeholder="Ej: Entregado en mano en la oficina / acordado para hoy a las 3:00 pm"
           style={{
             width: '100%',
-            backgroundColor: '#0f172a',
+            backgroundColor: 'var(--bg-primary)',
             border: '1px solid #334155',
             borderRadius: '8px',
             padding: '8px 10px',

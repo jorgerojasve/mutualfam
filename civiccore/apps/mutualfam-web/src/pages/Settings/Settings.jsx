@@ -110,13 +110,12 @@ export default function ProfileAndSettings() {
           width: '50px',
           height: '50px',
           borderRadius: '50%',
-          backgroundColor: '#3b82f6',
+          backgroundColor: 'var(--accent-primary)',
           color: '#ffffff',
           display: 'grid',
           placeItems: 'center',
           fontSize: '1.3rem',
           fontWeight: '700',
-          boxShadow: '0 4px 12px rgba(59, 130, 246, 0.35)',
           flexShrink: 0
         }}>
           {((user?.first_name || user?.nombre || user?.email || 'U')[0]).toUpperCase()}

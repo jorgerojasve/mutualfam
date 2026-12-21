@@ -351,7 +351,7 @@ export function PersonalBalanceCard() {
                 flexDirection: 'column',
                 padding: '1.35rem',
                 borderRadius: '16px',
-                backgroundColor: '#1e293b',
+                backgroundColor: 'var(--bg-secondary)',
                 border: '1px solid rgba(148, 163, 184, 0.2)',
               }}
             >
@@ -524,3 +524,4 @@ export function PersonalBalanceCard() {
 }
 
 export default PersonalBalanceCard;
+

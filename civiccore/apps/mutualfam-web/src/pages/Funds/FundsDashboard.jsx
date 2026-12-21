@@ -1818,7 +1818,7 @@ export default function FundsDashboard() {
           padding: '1rem',
         }} onClick={() => setShowCreateColectaModal(false)}>
           <div style={{
-            backgroundColor: '#1e293b',
+            backgroundColor: 'var(--bg-secondary)',
             border: '1px solid rgba(255, 255, 255, 0.12)',
             borderRadius: '16px',
             padding: '1.5rem',
@@ -1843,7 +1843,7 @@ export default function FundsDashboard() {
                 <input
                   type="text"
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Ej: Medicinas para la abuela / Reparación de bomba de agua"
                   value={titulo}
                   onChange={(e) => setTitulo(e.target.value)}
@@ -1858,7 +1858,7 @@ export default function FundsDashboard() {
                 <textarea
                   className="form-input"
                   rows={3}
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Explica a los familiares el motivo del gasto y cómo se usará el dinero"
                   value={proposito}
                   onChange={(e) => setProposito(e.target.value)}
@@ -1873,7 +1873,7 @@ export default function FundsDashboard() {
                 </label>
                 <div style={{
                   display: 'inline-flex',
-                  backgroundColor: '#0f172a',
+                  backgroundColor: 'var(--bg-primary)',
                   borderRadius: '8px',
                   padding: '3px',
                   border: '1px solid #334155',
@@ -1938,7 +1938,7 @@ export default function FundsDashboard() {
                         width: '100%',
                         padding: '10px 10px 10px 2.5rem',
                         borderRadius: '8px',
-                        backgroundColor: '#0f172a',
+                        backgroundColor: 'var(--bg-primary)',
                         border: '1px solid #334155',
                         color: '#fff',
                         fontWeight: '600'
@@ -1956,7 +1956,7 @@ export default function FundsDashboard() {
                   <div>
                     <select
                       className="form-input"
-                      style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                      style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                       value={tipoTasa}
                       onChange={(e) => setTipoTasa(e.target.value)}
                     >
@@ -2005,7 +2005,7 @@ export default function FundsDashboard() {
                     type="number"
                     step="0.01"
                     className="form-input"
-                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                     placeholder="Ej: 50.00"
                     value={tasaFijaValor}
                     onChange={(e) => setTasaFijaValor(e.target.value)}
@@ -2021,7 +2021,7 @@ export default function FundsDashboard() {
                 <input
                   type="text"
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Nombre de quien gestionará la compra o servicio"
                   value={beneficiarioNombre}
                   onChange={(e) => setBeneficiarioNombre(e.target.value)}
@@ -2036,7 +2036,7 @@ export default function FundsDashboard() {
                   <input
                     type="date"
                     className="form-input"
-                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                     value={fechaPago}
                     onChange={(e) => {
                       setFechaPago(e.target.value);
@@ -2052,7 +2052,7 @@ export default function FundsDashboard() {
                   <input
                     type="time"
                     className="form-input"
-                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                     value={horaPago}
                     onChange={(e) => setHoraPago(e.target.value)}
                     required
@@ -2166,7 +2166,7 @@ export default function FundsDashboard() {
           padding: '1rem',
         }} onClick={() => setShowPledgeModal(false)}>
           <div style={{
-            backgroundColor: '#1e293b',
+            backgroundColor: 'var(--bg-secondary)',
             border: '1px solid rgba(255, 255, 255, 0.12)',
             borderRadius: '16px',
             padding: '1.5rem',
@@ -2263,7 +2263,7 @@ export default function FundsDashboard() {
                 </label>
                 <div style={{
                   display: 'inline-flex',
-                  backgroundColor: '#0f172a',
+                  backgroundColor: 'var(--bg-primary)',
                   borderRadius: '8px',
                   padding: '3px',
                   border: '1px solid #334155',
@@ -2354,7 +2354,7 @@ export default function FundsDashboard() {
                       width: '100%',
                       padding: '10px 10px 10px 2.6rem',
                       borderRadius: '8px',
-                      backgroundColor: '#0f172a',
+                      backgroundColor: 'var(--bg-primary)',
                       border: '1px solid #334155',
                       color: '#fff',
                       fontSize: '1.25rem',
@@ -2446,7 +2446,7 @@ export default function FundsDashboard() {
             setShowPaymentModal(false);
           }}>
             <div style={{
-              backgroundColor: '#1e293b',
+              backgroundColor: 'var(--bg-secondary)',
               border: '1px solid rgba(255, 255, 255, 0.12)',
               borderRadius: '16px',
               padding: '1.5rem',
@@ -2468,7 +2468,7 @@ export default function FundsDashboard() {
 
               {/* Resumen del compromiso */}
               <div style={{
-                backgroundColor: '#0f172a',
+                backgroundColor: 'var(--bg-primary)',
                 borderRadius: '8px',
                 padding: '12px',
                 marginBottom: '1rem',
@@ -2493,7 +2493,7 @@ export default function FundsDashboard() {
                 </label>
                 <select
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value)}
                 >
@@ -2665,7 +2665,7 @@ export default function FundsDashboard() {
                   </label>
                   <select
                     className="form-input"
-                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                     value={paymentBankCode}
                     onChange={(e) => setPaymentBankCode(e.target.value)}
                   >
@@ -2686,7 +2686,7 @@ export default function FundsDashboard() {
                   <input
                     type="text"
                     className="form-input"
-                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                    style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                     placeholder="Ej: 987654 (últimos 6 dígitos)"
                     value={paymentRef}
                     onChange={(e) => setPaymentRef(e.target.value)}
@@ -2702,7 +2702,7 @@ export default function FundsDashboard() {
                 <input
                   type="text"
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="https://... o referencia de captura"
                   value={paymentReceiptUrl}
                   onChange={(e) => setPaymentReceiptUrl(e.target.value)}
@@ -2754,7 +2754,7 @@ export default function FundsDashboard() {
           padding: '1rem',
         }} onClick={() => setShowExpenseModal(false)}>
           <div style={{
-            backgroundColor: '#1e293b',
+            backgroundColor: 'var(--bg-secondary)',
             border: '1px solid rgba(255, 255, 255, 0.12)',
             borderRadius: '16px',
             padding: '1.5rem',
@@ -2781,7 +2781,7 @@ export default function FundsDashboard() {
                 <textarea
                   className="form-input"
                   rows={3}
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Ej: Se adquirieron 3 cajas de medicamentos según récipe médico y factura N° 1245."
                   value={expenseDesc}
                   onChange={(e) => setExpenseDesc(e.target.value)}
@@ -2796,7 +2796,7 @@ export default function FundsDashboard() {
                 <input
                   type="text"
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="https://... o número de factura fiscal"
                   value={expenseReceiptUrl}
                   onChange={(e) => setExpenseReceiptUrl(e.target.value)}
@@ -2841,7 +2841,7 @@ export default function FundsDashboard() {
           padding: '1rem',
         }} onClick={() => setReceiptModalUrl(null)}>
           <div style={{
-            backgroundColor: '#1e293b',
+            backgroundColor: 'var(--bg-secondary)',
             border: '1px solid rgba(255, 255, 255, 0.15)',
             borderRadius: '16px',
             padding: '1.25rem',
@@ -2869,7 +2869,7 @@ export default function FundsDashboard() {
               flex: 1,
               overflow: 'auto',
               borderRadius: '8px',
-              backgroundColor: '#0f172a',
+              backgroundColor: 'var(--bg-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',

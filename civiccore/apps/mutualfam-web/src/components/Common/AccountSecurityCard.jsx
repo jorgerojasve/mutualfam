@@ -434,7 +434,7 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
                 maxWidth: '410px',
                 padding: '1.4rem',
                 borderRadius: '16px',
-                backgroundColor: '#1e293b',
+                backgroundColor: 'var(--bg-secondary)',
                 border: '1px solid rgba(148, 163, 184, 0.2)',
               }}
             >
