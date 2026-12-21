@@ -6,6 +6,7 @@ import AutoUpdateDetector from './components/Common/AutoUpdateDetector';
 import Login from './pages/Auth/Login';
 import Register from './pages/Auth/Register';
 import InviteLanding from './pages/Auth/InviteLanding';
+import InstallPwa from './pages/Auth/InstallPwa';
 import SelectMutual from './pages/Auth/SelectMutual';
 import LoansDashboard from './pages/Loans/LoansDashboard';
 import FundsDashboard from './pages/Funds/FundsDashboard';
@@ -42,6 +43,8 @@ function App() {
         <Route path="/register" element={<Register />} />
         <Route path="/invite" element={<InviteLanding />} />
         <Route path="/download" element={<InviteLanding />} />
+        <Route path="/instalar" element={<InstallPwa />} />
+        <Route path="/install" element={<InstallPwa />} />
         <Route path="/select-mutual" element={<SelectMutual />} />
         
         {/* Protected Routes */}
