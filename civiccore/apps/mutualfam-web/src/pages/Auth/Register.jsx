@@ -158,16 +158,53 @@ const Register = () => {
 
         {successInfo && (
           <div style={{ marginBottom: '0.75rem' }}>
-            <div className="badge badge-success w-full justify-center" style={{ padding: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem' }}>
-              <CheckCircle2 size={16} />
-              {successInfo}
+            <div
+              role="status"
+              style={{
+                width: '100%',
+                padding: '0.65rem 0.85rem',
+                borderRadius: '12px',
+                backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                border: '1px solid rgba(16, 185, 129, 0.4)',
+                color: '#6ee7b7',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.45rem',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                lineHeight: 1.35,
+                textAlign: 'center',
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
+              }}
+            >
+              <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+              <span>{successInfo}</span>
             </div>
           </div>
         )}
 
         {error && (
           <div style={{ marginBottom: '0.75rem' }}>
-            <div className="badge badge-orange w-full justify-center" style={{ padding: '0.6rem', fontSize: '0.8rem', textTransform: 'none' }}>
+            <div
+              role="alert"
+              style={{
+                width: '100%',
+                padding: '0.65rem 0.85rem',
+                borderRadius: '12px',
+                backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                color: '#fca5a5',
+                fontSize: '0.82rem',
+                fontWeight: 500,
+                lineHeight: 1.4,
+                textAlign: 'center',
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
+                overflowWrap: 'anywhere',
+              }}
+            >
               {error}
             </div>
           </div>
