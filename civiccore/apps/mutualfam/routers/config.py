@@ -219,7 +219,7 @@ def get_latest_release_info():
             else "https://mutualfam.vercel.app/instalar"
         )
         info["pwa_migration"] = True
-        info["latest_version"] = os.getenv("PWA_MIGRATION_VERSION", "1.2.3")
+        info["latest_version"] = os.getenv("PWA_MIGRATION_VERSION", "1.2.4")
         info["download_url"] = os.getenv("PWA_INSTALL_URL", default_pwa_url)
         info["is_compiling"] = False
         info["pending_version"] = None

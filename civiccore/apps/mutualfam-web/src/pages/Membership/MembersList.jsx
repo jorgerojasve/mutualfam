@@ -713,50 +713,43 @@ const MembersList = () => {
 
   return (
     <div className="page-panel animate-fade-in pb-12" style={{ padding: '1.25rem 1rem' }}>
-      {/* Cabecera Principal Homologada con Android */}
+      {/* Cabecera Principal Homologada con Android (sin subtítulo redundante) */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '12px',
-        paddingBottom: '1rem',
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-        marginBottom: '1.25rem',
+        marginBottom: '0.75rem',
       }}>
-        <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: '700', color: '#f8fafc', margin: 0 }}>
-            Familia Mutual
-          </h1>
-          <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: '4px 0 0 0' }}>
-            Comunidad de miembros, asambleas soberanas y acuerdos familiares
-          </p>
-        </div>
+        <h1 style={{ fontSize: '1.55rem', fontWeight: '700', color: '#f8fafc', margin: 0 }}>
+          Familia Mutual
+        </h1>
       </div>
 
       {/* Control Segmentado de Sub-pestañas: Miembros vs Asamblea (Homologado con Móvil) */}
       <div style={{
         display: 'flex',
-        backgroundColor: 'var(--bg-secondary)',
+        backgroundColor: 'var(--header-bg)',
         padding: '4px',
-        borderRadius: '12px',
-        border: '1px solid rgba(255, 255, 255, 0.08)',
-        marginBottom: '1.25rem',
+        borderRadius: '10px',
+        border: '1px solid var(--card-border)',
+        marginBottom: '0.9rem',
+        gap: '3px',
       }}>
         <button
           type="button"
           onClick={() => setActiveMainTab('miembros')}
           style={{
             flex: 1,
-            padding: '10px 14px',
+            padding: '8px 6px',
             borderRadius: '8px',
             border: 'none',
-            backgroundColor: activeMainTab === 'miembros' ? '#334155' : 'transparent',
+            backgroundColor: activeMainTab === 'miembros' ? 'var(--accent-primary)' : 'transparent',
             color: activeMainTab === 'miembros' ? '#ffffff' : '#94a3b8',
-            fontWeight: activeMainTab === 'miembros' ? '700' : '600',
-            fontSize: '0.9rem',
+            fontWeight: '700',
+            fontSize: '0.82rem',
             cursor: 'pointer',
             transition: 'all 0.2s ease',
+            whiteSpace: 'nowrap',
           }}
         >
           👥 Miembros {hasLoadedMembers && members.length > 0 ? `(${members.length})` : ''}
@@ -766,15 +759,16 @@ const MembersList = () => {
           onClick={() => setActiveMainTab('asamblea')}
           style={{
             flex: 1,
-            padding: '10px 14px',
+            padding: '8px 6px',
             borderRadius: '8px',
             border: 'none',
-            backgroundColor: activeMainTab === 'asamblea' ? '#334155' : 'transparent',
+            backgroundColor: activeMainTab === 'asamblea' ? 'var(--accent-primary)' : 'transparent',
             color: activeMainTab === 'asamblea' ? '#ffffff' : '#94a3b8',
-            fontWeight: activeMainTab === 'asamblea' ? '700' : '600',
-            fontSize: '0.9rem',
+            fontWeight: '700',
+            fontSize: '0.82rem',
             cursor: 'pointer',
             transition: 'all 0.2s ease',
+            whiteSpace: 'nowrap',
           }}
         >
           🏛️ Asamblea {hasLoadedAsambleas && activeProposals.length > 0 ? `(${activeProposals.length})` : ''}
@@ -785,15 +779,16 @@ const MembersList = () => {
             onClick={() => setActiveMainTab('mejoras')}
             style={{
               flex: 1,
-              padding: '10px 14px',
+              padding: '8px 6px',
               borderRadius: '8px',
               border: 'none',
-              backgroundColor: activeMainTab === 'mejoras' ? '#334155' : 'transparent',
+              backgroundColor: activeMainTab === 'mejoras' ? 'var(--accent-primary)' : 'transparent',
               color: activeMainTab === 'mejoras' ? '#ffffff' : '#94a3b8',
-              fontWeight: activeMainTab === 'mejoras' ? '700' : '600',
-              fontSize: '0.9rem',
+              fontWeight: '700',
+              fontSize: '0.82rem',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
+              whiteSpace: 'nowrap',
             }}
           >
             💡 Mejoras {mejorasCount > 0 ? `(${mejorasCount})` : ''}
