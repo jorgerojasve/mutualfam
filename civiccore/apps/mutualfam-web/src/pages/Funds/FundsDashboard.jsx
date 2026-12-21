@@ -827,69 +827,34 @@ export default function FundsDashboard() {
 
   return (
     <div className="glass-panel page-panel animate-fade-in" style={{ padding: '1.25rem 1rem' }}>
-      {/* Ticker de Tasas de Cambio en Vivo (homologado con móvil) */}
-      {rates?.bcv?.rate && (
-        <div style={{
-          background: 'linear-gradient(90deg, rgba(16, 185, 129, 0.15) 0%, rgba(15, 23, 42, 0.6) 100%)',
-          border: '1px solid rgba(16, 185, 129, 0.3)',
-          borderRadius: '10px',
-          padding: '8px 14px',
-          marginBottom: '1rem',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '8px',
-          fontSize: '0.85rem',
-          color: '#e2e8f0',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>🇻🇪 <strong>Tasas en Vivo:</strong></span>
-            <span><strong>BCV:</strong> Bs {Number(rates.bcv.rate).toFixed(2)}</span>
-            {rates?.usdt?.rate && <span style={{ opacity: 0.8 }}>• <strong>USDT:</strong> Bs {Number(rates.usdt.rate).toFixed(2)}</span>}
-            {rates?.euro?.rate && <span style={{ opacity: 0.8 }}>• <strong>Euro:</strong> Bs {Number(rates.euro.rate).toFixed(2)}</span>}
-          </div>
-          <span style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: '600' }}>Actualizado hoy</span>
-        </div>
-      )}
-
-      {/* Cabecera Principal y Segmented Control */}
+      {/* 1. Cabecera Principal en 1 sola fila (1:1 con APK Android) */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '12px',
-        paddingBottom: '1rem',
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-        marginBottom: '1.25rem',
+        gap: '8px',
+        marginBottom: '0.75rem',
       }}>
-        <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: '700', color: '#f8fafc', margin: 0 }}>
-            Fondos Familiares
-          </h1>
-          <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: '4px 0 0 0' }}>
-            Financiamiento solidario y colectas colectivas familiares ("hacer una vaca")
-          </p>
-        </div>
+        <h1 style={{ fontSize: '1.55rem', fontWeight: '700', color: '#f8fafc', margin: 0 }}>
+          Fondos
+        </h1>
 
-        {/* Acciones principales */}
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <button
             type="button"
             onClick={() => setShowConfigModal(true)}
             style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
-              color: '#f8fafc',
-              border: '1px solid rgba(255, 255, 255, 0.15)',
+              backgroundColor: 'transparent',
+              color: 'var(--accent-primary)',
+              border: '1px solid var(--accent-primary)',
               borderRadius: '8px',
-              padding: '8px 14px',
+              padding: '6px 12px',
               fontSize: '0.85rem',
               fontWeight: '600',
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
+              gap: '5px',
             }}
           >
             ⚙️ Datos
@@ -898,47 +863,68 @@ export default function FundsDashboard() {
             type="button"
             onClick={handleOpenCreateColectaModal}
             style={{
-              backgroundColor: '#10b981',
+              backgroundColor: 'var(--accent-primary)',
               color: '#ffffff',
               border: 'none',
               borderRadius: '8px',
-              padding: '8px 16px',
-              fontSize: '0.9rem',
-              fontWeight: '600',
+              padding: '6px 14px',
+              fontSize: '0.85rem',
+              fontWeight: '700',
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 4px 12px rgba(16, 185, 129, 0.35)',
+              gap: '4px',
             }}
           >
-            <Plus size={16} />
             + Colecta
           </button>
         </div>
       </div>
 
-      {/* Control Segmentado de Pestañas: Vigentes / Historial */}
+      {/* 2. Píldora compacta de Tasas de Cambio en 1 sola línea (1:1 con APK Android) */}
+      {rates?.bcv?.rate && (
+        <div style={{
+          backgroundColor: 'var(--header-bg)',
+          border: '1px solid var(--card-border)',
+          borderRadius: '10px',
+          padding: '7px 12px',
+          marginBottom: '0.75rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexWrap: 'wrap',
+          gap: '6px',
+          fontSize: '0.78rem',
+          color: '#cbd5e1',
+          textAlign: 'center',
+        }}>
+          <span>🇻🇪 <strong style={{ color: '#f1f5f9' }}>BCV:</strong> Bs {Number(rates.bcv.rate).toFixed(2)}</span>
+          {rates?.usdt?.rate && <span>• <strong style={{ color: '#f1f5f9' }}>USDT:</strong> Bs {Number(rates.usdt.rate).toFixed(2)}</span>}
+          {rates?.euro?.rate && <span>• <strong style={{ color: '#f1f5f9' }}>Euro:</strong> Bs {Number(rates.euro.rate).toFixed(2)}</span>}
+        </div>
+      )}
+
+      {/* 3. Control Segmentado de Pestañas: Vigentes / Historial */}
       <div style={{
         display: 'flex',
-        backgroundColor: 'rgba(15, 23, 42, 0.7)',
+        backgroundColor: 'var(--header-bg)',
         padding: '4px',
         borderRadius: '10px',
-        border: '1px solid rgba(255, 255, 255, 0.08)',
-        marginBottom: '1.5rem',
+        border: '1px solid var(--card-border)',
+        marginBottom: '1rem',
       }}>
         <button
           type="button"
           onClick={() => setColectasFilter('active')}
           style={{
             flex: 1,
-            padding: '10px 14px',
+            padding: '8px 10px',
             borderRadius: '8px',
             border: 'none',
-            backgroundColor: colectasFilter === 'active' ? '#10b981' : 'transparent',
+            backgroundColor: colectasFilter === 'active' ? 'var(--accent-primary)' : 'transparent',
             color: colectasFilter === 'active' ? '#ffffff' : '#94a3b8',
-            fontWeight: '600',
-            fontSize: '0.9rem',
+            fontWeight: '700',
+            fontSize: '0.88rem',
             cursor: 'pointer',
             transition: 'all 0.2s ease',
           }}
@@ -950,13 +936,13 @@ export default function FundsDashboard() {
           onClick={() => setColectasFilter('history')}
           style={{
             flex: 1,
-            padding: '10px 14px',
+            padding: '8px 10px',
             borderRadius: '8px',
             border: 'none',
-            backgroundColor: colectasFilter === 'history' ? '#10b981' : 'transparent',
+            backgroundColor: colectasFilter === 'history' ? 'var(--accent-primary)' : 'transparent',
             color: colectasFilter === 'history' ? '#ffffff' : '#94a3b8',
-            fontWeight: '600',
-            fontSize: '0.9rem',
+            fontWeight: '700',
+            fontSize: '0.88rem',
             cursor: 'pointer',
             transition: 'all 0.2s ease',
           }}
@@ -1061,13 +1047,13 @@ export default function FundsDashboard() {
                     key={item.id}
                     className="glass-card"
                     style={{
-                      backgroundColor: 'rgba(30, 41, 59, 0.7)',
-                      border: '1px solid rgba(255, 255, 255, 0.08)',
-                      borderRadius: '14px',
-                      padding: '1.25rem',
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid var(--card-border)',
+                      borderRadius: '16px',
+                      padding: '1rem',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '0.85rem',
+                      gap: '0.75rem',
                     }}
                   >
                     {/* Encabezado de la Colecta */}
