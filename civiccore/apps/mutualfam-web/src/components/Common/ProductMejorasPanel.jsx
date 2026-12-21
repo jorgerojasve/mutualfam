@@ -391,7 +391,7 @@ export function ProductMejorasPanel({ isOffline }) {
             <form
               onSubmit={confirmReject}
               className="glass-card animate-slide-up"
-              style={{ width: '100%', maxWidth: '420px', padding: '1.35rem', borderRadius: '16px', backgroundColor: '#1e293b', border: '1px solid rgba(148,163,184,0.2)' }}
+              style={{ width: '100%', maxWidth: '420px', padding: '1.35rem', borderRadius: '16px', backgroundColor: 'var(--bg-secondary)', border: '1px solid rgba(148,163,184,0.2)' }}
             >
               <h3 style={{ margin: '0 0 0.35rem 0', fontSize: '1.02rem', color: '#f8fafc' }}>
                 👎 ¿Por qué consideras que no conviene?
@@ -431,7 +431,7 @@ export function ProductMejorasPanel({ isOffline }) {
             <form
               onSubmit={handleSubmitSuggestion}
               className="glass-card animate-slide-up"
-              style={{ width: '100%', maxWidth: '440px', maxHeight: '88vh', overflowY: 'auto', padding: '1.35rem', borderRadius: '16px', backgroundColor: '#1e293b', border: '1px solid rgba(148,163,184,0.2)' }}
+              style={{ width: '100%', maxWidth: '440px', maxHeight: '88vh', overflowY: 'auto', padding: '1.35rem', borderRadius: '16px', backgroundColor: 'var(--bg-secondary)', border: '1px solid rgba(148,163,184,0.2)' }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
                 <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#f8fafc' }}>💡 Proponer una Mejora</h3>
@@ -521,3 +521,4 @@ export function ProductMejorasPanel({ isOffline }) {
 }
 
 export default ProductMejorasPanel;
+

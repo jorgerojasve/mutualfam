@@ -1743,7 +1743,7 @@ export default function LoansDashboard() {
           <div
             className="modal-scrollable"
             style={{
-              backgroundColor: '#1e293b',
+              backgroundColor: 'var(--bg-secondary)',
               border: '1px solid rgba(255, 255, 255, 0.12)',
               borderRadius: '16px',
               padding: '1.75rem 2rem 1.75rem 1.75rem',
@@ -2020,7 +2020,7 @@ export default function LoansDashboard() {
                   onChange={(e) => setReferenceText(e.target.value)}
                   style={{
                     width: '100%',
-                    backgroundColor: '#0f172a',
+                    backgroundColor: 'var(--bg-primary)',
                     border: '1px solid rgba(255, 255, 255, 0.15)',
                     borderRadius: '8px',
                     padding: '0.65rem 0.85rem',
@@ -2047,7 +2047,7 @@ export default function LoansDashboard() {
                   }}
                   style={{
                     width: '100%',
-                    backgroundColor: '#0f172a',
+                    backgroundColor: 'var(--bg-primary)',
                     border: '1px solid rgba(255, 255, 255, 0.15)',
                     borderRadius: '8px',
                     padding: '0.45rem',
@@ -2129,7 +2129,7 @@ export default function LoansDashboard() {
           <div
             className="modal-scrollable"
             style={{
-              backgroundColor: '#1e293b',
+              backgroundColor: 'var(--bg-secondary)',
               border: '1px solid rgba(255, 255, 255, 0.12)',
               borderRadius: '16px',
               padding: '1.75rem 2rem 1.75rem 1.75rem',
@@ -2196,7 +2196,7 @@ export default function LoansDashboard() {
                   onChange={(e) => setRepayAmount(e.target.value)}
                   style={{
                     width: '100%',
-                    backgroundColor: '#0f172a',
+                    backgroundColor: 'var(--bg-primary)',
                     border: '1px solid rgba(255, 255, 255, 0.15)',
                     borderRadius: '8px',
                     padding: '0.65rem 0.85rem',
@@ -2472,7 +2472,7 @@ export default function LoansDashboard() {
                   onChange={(e) => setRepayReference(e.target.value)}
                   style={{
                     width: '100%',
-                    backgroundColor: '#0f172a',
+                    backgroundColor: 'var(--bg-primary)',
                     border: '1px solid rgba(255, 255, 255, 0.15)',
                     borderRadius: '8px',
                     padding: '0.65rem 0.85rem',
@@ -2618,7 +2618,7 @@ export default function LoansDashboard() {
         >
           <div
             style={{
-              backgroundColor: '#1e293b',
+              backgroundColor: 'var(--bg-secondary)',
               border: '1px solid rgba(255, 255, 255, 0.15)',
               borderRadius: '16px',
               padding: '1.25rem',
@@ -2658,7 +2658,7 @@ export default function LoansDashboard() {
             </div>
 
             <div style={{
-              background: '#0f172a',
+              background: 'var(--bg-primary)',
               borderRadius: '8px',
               overflow: 'hidden',
               display: 'flex',

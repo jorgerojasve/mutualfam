@@ -737,7 +737,7 @@ const MembersList = () => {
       {/* Control Segmentado de Sub-pestañas: Miembros vs Asamblea (Homologado con Móvil) */}
       <div style={{
         display: 'flex',
-        backgroundColor: '#1e293b',
+        backgroundColor: 'var(--bg-secondary)',
         padding: '4px',
         borderRadius: '12px',
         border: '1px solid rgba(255, 255, 255, 0.08)',
@@ -831,7 +831,7 @@ const MembersList = () => {
             <>
               {/* Tarjeta Miembros Actuales */}
               <div style={{
-                backgroundColor: '#1e293b',
+                backgroundColor: 'var(--bg-secondary)',
                 border: '1px solid rgba(255, 255, 255, 0.08)',
                 borderRadius: '16px',
                 padding: '1.25rem',
@@ -870,7 +870,7 @@ const MembersList = () => {
                             display: 'flex',
                             alignItems: 'center',
                             gap: '0.875rem',
-                            backgroundColor: isMe ? 'rgba(59, 130, 246, 0.12)' : '#0f172a',
+                            backgroundColor: isMe ? 'rgba(59, 130, 246, 0.12)' : 'var(--bg-primary)',
                             padding: '0.75rem 1rem',
                             borderRadius: '12px',
                             border: isMe ? '1px solid rgba(59, 130, 246, 0.45)' : '1px solid rgba(255, 255, 255, 0.05)',
@@ -925,7 +925,7 @@ const MembersList = () => {
 
               {/* Tarjeta Invitar Miembros */}
               <div style={{
-                backgroundColor: '#1e293b',
+                backgroundColor: 'var(--bg-secondary)',
                 border: '1px solid rgba(255, 255, 255, 0.08)',
                 borderRadius: '16px',
                 padding: '1.25rem',
@@ -1216,7 +1216,7 @@ const MembersList = () => {
           {/* Sub-tabs Activas vs Historial Homologadas con Android */}
           <div style={{
             display: 'flex',
-            backgroundColor: '#1e293b',
+            backgroundColor: 'var(--bg-secondary)',
             borderRadius: '12px',
             padding: '4px',
             marginBottom: '16px'
@@ -1316,7 +1316,7 @@ const MembersList = () => {
                     maxWidth: '410px',
                     padding: '1.35rem',
                     borderRadius: '16px',
-                    backgroundColor: '#1e293b',
+                    backgroundColor: 'var(--bg-secondary)',
                     border: '1px solid rgba(148, 163, 184, 0.2)',
                   }}
                 >
@@ -1410,7 +1410,7 @@ const MembersList = () => {
               <div style={{
                 textAlign: 'center',
                 padding: '3rem 1.5rem',
-                backgroundColor: '#1e293b',
+                backgroundColor: 'var(--bg-secondary)',
                 borderRadius: '16px',
                 border: '1px dashed rgba(255, 255, 255, 0.1)',
               }}>
@@ -1486,7 +1486,7 @@ const MembersList = () => {
                     key={item.id}
                     onClick={() => openProposalDetail(item)}
                     style={{
-                      backgroundColor: '#1e293b',
+                      backgroundColor: 'var(--bg-secondary)',
                       borderRadius: '16px',
                       padding: '16px',
                       border: '1px solid rgba(255, 255, 255, 0.08)',
@@ -1549,7 +1549,7 @@ const MembersList = () => {
                     {/* Snippet de Admisión de Miembro */}
                     {isAdmission && (
                       <div style={{
-                        backgroundColor: '#0f172a',
+                        backgroundColor: 'var(--bg-primary)',
                         borderRadius: '10px',
                         padding: '10px',
                         marginBottom: '10px',
@@ -1574,7 +1574,7 @@ const MembersList = () => {
                             <div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
                                 <div style={{
-                                  backgroundColor: '#1e293b',
+                                  backgroundColor: 'var(--bg-secondary)',
                                   border: '1px solid #38bdf8',
                                   color: '#38bdf8',
                                   padding: '4px 10px',
@@ -1628,7 +1628,7 @@ const MembersList = () => {
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
-                        backgroundColor: '#0f172a',
+                        backgroundColor: 'var(--bg-primary)',
                         borderRadius: '10px',
                         padding: '10px',
                         marginBottom: '10px',
@@ -1688,7 +1688,7 @@ const MembersList = () => {
                       </div>
                     ) : (
                       <div style={{
-                        backgroundColor: '#0f172a',
+                        backgroundColor: 'var(--bg-primary)',
                         borderRadius: '10px',
                         padding: '10px',
                         marginBottom: '10px',
@@ -1791,7 +1791,7 @@ const MembersList = () => {
           overflowY: 'auto'
         }} onClick={() => setShowDetailModal(false)}>
           <div style={{
-            backgroundColor: '#1e293b',
+            backgroundColor: 'var(--bg-secondary)',
             border: '1px solid rgba(255, 255, 255, 0.12)',
             borderRadius: '20px',
             padding: '1.5rem',
@@ -1894,7 +1894,7 @@ const MembersList = () => {
 
                 {/* Sección Motivo / Justificación */}
                 <div style={{
-                  backgroundColor: '#0f172a',
+                  backgroundColor: 'var(--bg-primary)',
                   border: '1px solid rgba(255, 255, 255, 0.06)',
                   borderRadius: '12px',
                   padding: '12px',
@@ -1924,11 +1924,11 @@ const MembersList = () => {
 
                   return (
                     <div style={{
-                      backgroundColor: '#0f172a',
+                      backgroundColor: 'var(--bg-primary)',
                       borderRadius: '12px',
                       padding: '14px',
                       marginBottom: '14px',
-                      border: '1.5px solid #1e293b'
+                      border: '1.5px solid var(--bg-secondary)'
                     }}>
                       <div style={{
                         display: 'flex',
@@ -2090,7 +2090,7 @@ const MembersList = () => {
                         onClick={() => handleVotarInDetail('abstencion')}
                         disabled={submittingVote}
                         style={{
-                          backgroundColor: proposalDetail.my_vote === 'abstencion' ? '#334155' : proposalDetail.my_vote ? '#0b1329' : '#1e293b',
+                          backgroundColor: proposalDetail.my_vote === 'abstencion' ? '#334155' : proposalDetail.my_vote ? '#0b1329' : 'var(--bg-secondary)',
                           border: proposalDetail.my_vote === 'abstencion' ? '2.5px solid #38bdf8' : proposalDetail.my_vote ? '1px solid rgba(255,255,255,0.1)' : '1.5px solid #64748b',
                           color: '#ffffff',
                           opacity: proposalDetail.my_vote && proposalDetail.my_vote !== 'abstencion' ? 0.35 : 1,
@@ -2177,7 +2177,7 @@ const MembersList = () => {
 
                     {/* Avance del Censo y Participación */}
                     <div style={{
-                      backgroundColor: '#1e293b',
+                      backgroundColor: 'var(--bg-secondary)',
                       borderRadius: '8px',
                       padding: '8px 12px',
                       fontSize: '12px',
@@ -2223,7 +2223,7 @@ const MembersList = () => {
                       onClick={() => setShowVotingRules(!showVotingRules)}
                       style={{
                         width: '100%',
-                        backgroundColor: '#1e293b',
+                        backgroundColor: 'var(--bg-secondary)',
                         border: '1px solid #334155',
                         borderRadius: '8px',
                         padding: '8px 12px',
@@ -2244,7 +2244,7 @@ const MembersList = () => {
                       <div style={{
                         marginTop: '8px',
                         padding: '10px',
-                        backgroundColor: '#1e293b',
+                        backgroundColor: 'var(--bg-secondary)',
                         borderRadius: '8px',
                         border: '1px solid #334155',
                         display: 'flex',
@@ -2357,7 +2357,7 @@ const MembersList = () => {
                         color: '#38bdf8',
                         margin: '8px 0',
                         textAlign: 'center',
-                        backgroundColor: '#0f172a',
+                        backgroundColor: 'var(--bg-primary)',
                         padding: '10px',
                         borderRadius: '8px',
                         border: '1px solid rgba(56, 189, 248, 0.3)'
@@ -2446,7 +2446,7 @@ const MembersList = () => {
 
                   return (
                     <div style={{
-                      backgroundColor: '#0f172a',
+                      backgroundColor: 'var(--bg-primary)',
                       borderRadius: '12px',
                       padding: '14px',
                       marginBottom: '14px',
@@ -2490,7 +2490,7 @@ const MembersList = () => {
 
                       {/* Avance del Censo y Participación */}
                       <div style={{
-                        backgroundColor: '#1e293b',
+                        backgroundColor: 'var(--bg-secondary)',
                         borderRadius: '8px',
                         padding: '8px 12px',
                         fontSize: '12px',
@@ -2507,7 +2507,7 @@ const MembersList = () => {
                 {/* 4. Sección de Defensa (Expulsión) */}
                 {proposalDetail.proposal_type === 'expulsion' && (
                   <div style={{
-                    backgroundColor: '#0f172a',
+                    backgroundColor: 'var(--bg-primary)',
                     borderRadius: '12px',
                     padding: '12px',
                     marginBottom: '14px',
@@ -2542,7 +2542,7 @@ const MembersList = () => {
                         <textarea
                           rows={3}
                           className="form-input"
-                          style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '13px' }}
+                          style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-secondary)', border: '1px solid #334155', color: '#fff', fontSize: '13px' }}
                           placeholder="Escribe tus argumentos o explicaciones para la asamblea..."
                           value={defenseInput}
                           onChange={(e) => setDefenseInput(e.target.value)}
@@ -2571,7 +2571,7 @@ const MembersList = () => {
 
                 {/* FORO DE DEBATE Y DELIBERACIÓN */}
                 <div style={{
-                  backgroundColor: '#0f172a',
+                  backgroundColor: 'var(--bg-primary)',
                   borderRadius: '12px',
                   padding: '14px',
                   marginBottom: '14px',
@@ -2639,7 +2639,7 @@ const MembersList = () => {
                           <div
                             key={c.id}
                             style={{
-                              backgroundColor: c.is_mine ? 'rgba(59, 130, 246, 0.1)' : '#1e293b',
+                              backgroundColor: c.is_mine ? 'rgba(59, 130, 246, 0.1)' : 'var(--bg-secondary)',
                               border: c.is_mine ? '1px solid rgba(59, 130, 246, 0.4)' : '1px solid rgba(255, 255, 255, 0.05)',
                               borderRadius: '10px',
                               padding: '10px 12px',
@@ -2709,7 +2709,7 @@ const MembersList = () => {
                             type="button"
                             onClick={() => setCommentStance(s.key)}
                             style={{
-                              backgroundColor: commentStance === s.key ? '#2563eb' : '#1e293b',
+                              backgroundColor: commentStance === s.key ? '#2563eb' : 'var(--bg-secondary)',
                               border: commentStance === s.key ? '1px solid #3b82f6' : '1px solid rgba(255, 255, 255, 0.1)',
                               color: commentStance === s.key ? '#ffffff' : '#94a3b8',
                               padding: '4px 10px',
@@ -2768,7 +2768,7 @@ const MembersList = () => {
                           width: '100%',
                           padding: '8px 10px',
                           borderRadius: '8px',
-                          backgroundColor: '#1e293b',
+                          backgroundColor: 'var(--bg-secondary)',
                           border: '1px solid #334155',
                           color: '#fff',
                           fontSize: '13px',
@@ -2802,7 +2802,7 @@ const MembersList = () => {
                 {/* Desglose Nominativo de Votos */}
                 {proposalDetail.status !== 'debate' && (
                   <div style={{
-                    backgroundColor: '#0f172a',
+                    backgroundColor: 'var(--bg-primary)',
                     borderRadius: '12px',
                     padding: '14px',
                     marginBottom: '14px',
@@ -2823,7 +2823,7 @@ const MembersList = () => {
                               display: 'flex',
                               justifyContent: 'space-between',
                               alignItems: 'center',
-                              backgroundColor: '#1e293b',
+                              backgroundColor: 'var(--bg-secondary)',
                               borderRadius: '8px',
                               padding: '6px 10px',
                               fontSize: '12px',
@@ -2948,7 +2948,7 @@ const MembersList = () => {
           padding: '1rem',
         }} onClick={() => setShowIngresoModal(false)}>
           <div style={{
-            backgroundColor: '#1e293b',
+            backgroundColor: 'var(--bg-secondary)',
             border: '1px solid rgba(255, 255, 255, 0.12)',
             borderRadius: '16px',
             padding: '1.5rem',
@@ -2975,7 +2975,7 @@ const MembersList = () => {
                 <input
                   type="text"
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Ej: Carmen Salazar"
                   value={candidateName}
                   onChange={(e) => setCandidateName(e.target.value)}
@@ -2990,7 +2990,7 @@ const MembersList = () => {
                 <input
                   type="text"
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Ej: Hermano, Hijo, Tío, Primo"
                   value={candidateRelation}
                   onChange={(e) => setCandidateRelation(e.target.value)}
@@ -3005,7 +3005,7 @@ const MembersList = () => {
                 <input
                   type="tel"
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Ej: +58 412 1234567"
                   value={candidatePhone}
                   onChange={(e) => setCandidatePhone(e.target.value)}
@@ -3019,7 +3019,7 @@ const MembersList = () => {
                 <textarea
                   className="form-input"
                   rows={3}
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Explica las razones para proponer el ingreso de este familiar a la mutual"
                   value={candidateMotive}
                   onChange={(e) => setCandidateMotive(e.target.value)}
@@ -3065,7 +3065,7 @@ const MembersList = () => {
           padding: '1rem',
         }} onClick={() => setShowExpulsionModal(false)}>
           <div style={{
-            backgroundColor: '#1e293b',
+            backgroundColor: 'var(--bg-secondary)',
             border: '1px solid rgba(255, 255, 255, 0.12)',
             borderRadius: '16px',
             padding: '1.5rem',
@@ -3091,7 +3091,7 @@ const MembersList = () => {
                 </label>
                 <select
                   className="form-input"
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   value={targetMemberId}
                   onChange={(e) => setTargetMemberId(e.target.value)}
                   required
@@ -3112,7 +3112,7 @@ const MembersList = () => {
                 <textarea
                   className="form-input"
                   rows={3}
-                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: '#0f172a', border: '1px solid #334155', color: '#fff' }}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid #334155', color: '#fff' }}
                   placeholder="Describe de forma fundamentada las causas que motivan la propuesta"
                   value={expulsionMotive}
                   onChange={(e) => setExpulsionMotive(e.target.value)}
