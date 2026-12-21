@@ -20,12 +20,14 @@ import {
 import { EnvBadge } from '../../components/Common/EnvBadge';
 import { AccountSecurityCard } from '../../components/Common/AccountSecurityCard';
 import { PersonalBalanceCard } from '../../components/Common/PersonalBalanceCard';
+import { WebPushCard } from '../../components/Common/WebPushCard';
+import { disableWebPush } from '../../utils/webPush';
 import { getEnvironmentConfig } from '../../utils/env';
 import { checkForWebUpdate, applyWebUpdate } from '../../utils/versionCheck';
 import packageJson from '../../../package.json';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
-const APP_VERSION = packageJson.version || '1.1.93';
+const APP_VERSION = packageJson.version || '1.1.94';
 
 export default function ProfileAndSettings() {
   const { user, activeOrg, logout, isOffline, loadUser } = useAuthStore();
@@ -177,6 +179,9 @@ export default function ProfileAndSettings() {
         isOffline={isOffline}
         onUserUpdated={loadUser}
       />
+
+      {/* Tarjeta: Notificaciones Push (Web / PWA) e Instalación */}
+      <WebPushCard isOffline={isOffline} />
 
       {/* Tarjeta 2: Soporte y Ayuda Beta (Homologada con Android) */}
       <div className="profile-card">
@@ -332,7 +337,10 @@ export default function ProfileAndSettings() {
       <button
         type="button"
         className="profile-logout-btn"
-        onClick={logout}
+        onClick={async () => {
+          await disableWebPush().catch(() => {});
+          logout();
+        }}
       >
         <LogOut size={18} />
         <span>Cerrar Sesión</span>

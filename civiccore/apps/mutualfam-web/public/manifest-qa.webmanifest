@@ -1,0 +1,26 @@
+{
+  "name": "Mutual Familiar (QA)",
+  "short_name": "MutualFam QA",
+  "description": "Entorno de pruebas QA de Mutual Familiar.",
+  "start_url": "/loans",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#062c22",
+  "theme_color": "#062c22",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/logo-qa.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-qa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

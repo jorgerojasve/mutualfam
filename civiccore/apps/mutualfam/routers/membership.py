@@ -731,3 +731,106 @@ def get_my_personal_balance(
         scope=norm_scope,
     )
 
+
+# ==============================================================================
+# WEB PUSH (VAPID) PARA PWA EN ANDROID CHROME E iOS SAFARI 16.4+
+# ==============================================================================
+
+class WebPushKeys(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class WebPushSubscribeRequest(BaseModel):
+    endpoint: str
+    keys: WebPushKeys
+    user_agent: Optional[str] = None
+
+
+@router.get("/web-push/vapid-public-key")
+def get_web_push_vapid_public_key():
+    """Retorna la clave pública VAPID para suscribir navegadores PWA (Android/iOS)."""
+    from services.notifications import get_vapid_keys
+    keys = get_vapid_keys()
+    if not keys:
+        return {"enabled": False, "public_key": None}
+    return {"enabled": True, "public_key": keys["public_key"]}
+
+
+@router.post("/web-push/subscribe")
+def subscribe_web_push(
+    req: WebPushSubscribeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Registra o actualiza una suscripción Web Push del dispositivo del usuario."""
+    from models import WebPushSubscription
+
+    endpoint = (req.endpoint or "").strip()
+    if not endpoint.startswith("https://"):
+        raise HTTPException(status_code=400, detail="Endpoint Web Push inválido.")
+
+    existing = db.query(WebPushSubscription).filter(WebPushSubscription.endpoint == endpoint).first()
+    if existing:
+        existing.user_id = current_user.id
+        existing.p256dh = req.keys.p256dh.strip()
+        existing.auth = req.keys.auth.strip()
+        existing.user_agent = (req.user_agent or "")[:250] or existing.user_agent
+        existing.updated_at = utcnow()
+    else:
+        db.add(
+            WebPushSubscription(
+                user_id=current_user.id,
+                endpoint=endpoint,
+                p256dh=req.keys.p256dh.strip(),
+                auth=req.keys.auth.strip(),
+                user_agent=(req.user_agent or "")[:250] or None,
+            )
+        )
+    db.commit()
+    return {"status": "subscribed", "message": "Notificaciones Web Push activadas en este dispositivo."}
+
+
+@router.delete("/web-push/subscribe")
+def unsubscribe_web_push(
+    endpoint: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Elimina una suscripción Web Push del usuario."""
+    from models import WebPushSubscription
+    deleted = (
+        db.query(WebPushSubscription)
+        .filter(
+            WebPushSubscription.user_id == current_user.id,
+            WebPushSubscription.endpoint == endpoint.strip(),
+        )
+        .delete()
+    )
+    db.commit()
+    return {"status": "unsubscribed", "deleted": deleted}
+
+
+@router.post("/web-push/test")
+def test_web_push_notification(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Envía una notificación Web Push de prueba al usuario autenticado."""
+    from models import WebPushSubscription
+    from services.notifications import notify_users
+
+    count = db.query(WebPushSubscription).filter(WebPushSubscription.user_id == current_user.id).count()
+    if count == 0:
+        raise HTTPException(status_code=400, detail="Este dispositivo aún no tiene notificaciones Web Push activadas.")
+
+    notify_users(
+        db,
+        [current_user.id],
+        "🔔 Prueba de Notificación Mutual Familiar",
+        "¡Listo! Recibirás alertas de préstamos, colectas y asambleas directamente en tu teléfono.",
+        data={"tab": "Préstamos", "screen": "Loans", "action": "test_push"},
+    )
+    return {"status": "sent", "subscriptions": count}
+
+

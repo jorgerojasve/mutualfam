@@ -12,17 +12,25 @@ import FundsDashboard from './pages/Funds/FundsDashboard';
 import Settings from './pages/Settings/Settings';
 import DbManager from './pages/Dev/DbManager';
 import { useConfigStore } from '@civiccore/sdk';
+import { registerServiceWorker, syncExistingWebPushSubscription } from './utils/webPush';
 
 import MembersList from './pages/Membership/MembersList';
 
 function App() {
-  const { loadUser } = useAuthStore();
+  const { user, loadUser } = useAuthStore();
   const { loadConfigs } = useConfigStore();
 
   useEffect(() => {
+    registerServiceWorker();
     loadUser();
     loadConfigs();
   }, []);
+
+  useEffect(() => {
+    if (user?.id) {
+      syncExistingWebPushSubscription();
+    }
+  }, [user?.id]);
 
   return (
     <BrowserRouter>

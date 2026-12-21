@@ -1,0 +1,26 @@
+{
+  "name": "Mutual Familiar",
+  "short_name": "MutualFam",
+  "description": "Préstamos y colectas solidarias entre familia y personas de confianza.",
+  "start_url": "/loans",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

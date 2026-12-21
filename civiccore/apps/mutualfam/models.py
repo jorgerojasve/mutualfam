@@ -135,6 +135,19 @@ class UserPushToken(Base):
     token = Column(String(255), unique=True, index=True)
 
 
+class WebPushSubscription(Base):
+    """Suscripción Web Push (VAPID) para PWA en Android Chrome e iOS Safari 16.4+."""
+    __tablename__ = "mutualfam_web_push_subscriptions"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, index=True, nullable=False)
+    endpoint = Column(String(1000), unique=True, index=True, nullable=False)
+    p256dh = Column(String(255), nullable=False)
+    auth = Column(String(255), nullable=False)
+    user_agent = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 # ==========================================
 # MODELOS DE COLECTAS SOLIDARIAS ("VACAS")
 # ==========================================
