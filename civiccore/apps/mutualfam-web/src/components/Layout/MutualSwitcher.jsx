@@ -117,7 +117,19 @@ export default function MutualSwitcher() {
           </span>
         </div>
         <div className="mutual-badges">
-          <span className="badge-beta">BETA</span>
+          <span className="badge-beta">
+            <span
+              style={{
+                width: '5px',
+                height: '5px',
+                borderRadius: '50%',
+                backgroundColor: '#818cf8',
+                display: 'inline-block',
+                flexShrink: 0,
+              }}
+            />
+            BETA
+          </span>
           {isOffline && (
             <span className="badge-offline">
               <WifiOff size={11} /> Sin red
