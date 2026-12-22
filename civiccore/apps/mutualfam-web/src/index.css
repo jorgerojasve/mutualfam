@@ -764,7 +764,7 @@ html, body, #root {
     transform: none;
   }
 
-  /* En móvil eliminamos la doble caja contenedora para igualar el ancho útil de Android */
+  /* En móvil eliminamos la doble caja contenedora y el doble gap para igualar Android */
   .page-panel,
   .glass-panel.page-panel {
     background: transparent !important;
@@ -776,7 +776,7 @@ html, body, #root {
     padding: 0 !important;
     margin: 0 !important;
     min-height: auto;
-    gap: 1rem;
+    gap: 0 !important;
   }
 
   .page-header-row {
