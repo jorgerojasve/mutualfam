@@ -845,8 +845,8 @@ export default function FundsDashboard() {
             onClick={() => setShowConfigModal(true)}
             style={{
               backgroundColor: 'transparent',
-              color: 'var(--accent-primary)',
-              border: '1px solid var(--accent-primary)',
+              color: '#3b82f6',
+              border: '1px solid #3b82f6',
               borderRadius: '8px',
               padding: '6px 12px',
               fontSize: '0.85rem',
@@ -863,7 +863,7 @@ export default function FundsDashboard() {
             type="button"
             onClick={handleOpenCreateColectaModal}
             style={{
-              backgroundColor: 'var(--accent-primary)',
+              backgroundColor: '#3b82f6',
               color: '#ffffff',
               border: 'none',
               borderRadius: '8px',
@@ -911,7 +911,7 @@ export default function FundsDashboard() {
         padding: '4px',
         borderRadius: '10px',
         border: '1px solid var(--card-border)',
-        marginBottom: '1rem',
+        marginBottom: '0.85rem',
       }}>
         <button
           type="button"
@@ -921,7 +921,7 @@ export default function FundsDashboard() {
             padding: '8px 10px',
             borderRadius: '8px',
             border: 'none',
-            backgroundColor: colectasFilter === 'active' ? 'var(--accent-primary)' : 'transparent',
+            backgroundColor: colectasFilter === 'active' ? '#3b82f6' : 'transparent',
             color: colectasFilter === 'active' ? '#ffffff' : '#94a3b8',
             fontWeight: '700',
             fontSize: '0.88rem',
@@ -939,7 +939,7 @@ export default function FundsDashboard() {
             padding: '8px 10px',
             borderRadius: '8px',
             border: 'none',
-            backgroundColor: colectasFilter === 'history' ? 'var(--accent-primary)' : 'transparent',
+            backgroundColor: colectasFilter === 'history' ? '#3b82f6' : 'transparent',
             color: colectasFilter === 'history' ? '#ffffff' : '#94a3b8',
             fontWeight: '700',
             fontSize: '0.88rem',
@@ -1164,11 +1164,10 @@ export default function FundsDashboard() {
 
                       {/* Barra visual de progreso */}
                       <div style={{
-                        height: '8px',
+                        height: '7px',
                         backgroundColor: '#334155',
                         borderRadius: '4px',
                         overflow: 'hidden',
-                        marginBottom: '6px',
                       }}>
                         <div style={{
                           width: `${progressPct}%`,
@@ -1176,11 +1175,6 @@ export default function FundsDashboard() {
                           backgroundColor: progressPct >= 100 ? '#10b981' : '#3b82f6',
                           transition: 'width 0.3s ease',
                         }} />
-                      </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: '#94a3b8' }}>
-                        <span>Progreso: {progressPct}%</span>
-                        <span>Tasa {item.tipo_tasa?.toUpperCase() || 'BCV'}: Bs. {formatVE(item.tasa_actual || 1)}</span>
                       </div>
                     </div>
 
