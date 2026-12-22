@@ -1125,27 +1125,29 @@ const MembersList = () => {
           )}
 
           {/* Barra superior compacta homologada con Préstamos y Colectas */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
-            <div>
-              <div style={{ color: '#f8fafc', fontSize: '1rem', fontWeight: '700' }}>🏛️ Propuestas</div>
-              <div style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Debate y votaciones de la mutual</div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ color: '#f8fafc', fontSize: '0.98rem', fontWeight: '700', whiteSpace: 'nowrap' }}>🏛️ Propuestas</div>
+              <div style={{ color: '#94a3b8', fontSize: '0.72rem', lineHeight: 1.25 }}>Debate y votaciones de la mutual</div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
               <button
                 type="button"
                 onClick={() => setShowAssemblyRules(!showAssemblyRules)}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '5px',
+                  gap: '4px',
                   backgroundColor: showAssemblyRules ? 'rgba(56, 189, 248, 0.16)' : 'transparent',
                   border: '1px solid #38bdf8',
                   borderRadius: '8px',
-                  padding: '6px 10px',
+                  padding: '6px 9px',
                   color: '#38bdf8',
                   fontSize: '0.78rem',
                   fontWeight: '700',
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
               >
                 <span>ℹ️ Reglas</span>
@@ -1155,10 +1157,12 @@ const MembersList = () => {
                 onClick={() => setShowProposeMenu(true)}
                 className="btn btn-primary"
                 style={{
-                  padding: '6px 12px',
+                  padding: '6px 11px',
                   borderRadius: '8px',
-                  fontSize: '0.82rem',
+                  fontSize: '0.8rem',
                   fontWeight: '700',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
               >
                 + Proponer
