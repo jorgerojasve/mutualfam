@@ -11,6 +11,7 @@ import {
   authenticateWithBiometric,
   registerBiometricPasskey,
 } from '../../utils/biometrics';
+import { isIOSDevice } from '../../utils/webPush';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
 
@@ -29,6 +30,8 @@ const Login = () => {
   const [showBioOffer, setShowBioOffer] = useState(false);
   const [bioOfferError, setBioOfferError] = useState('');
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const isIOS = isIOSDevice();
+  const bioLabel = isIOS ? 'Face ID / Touch ID' : 'huella dactilar';
 
   useEffect(() => {
     isBiometricAvailable().then(setBioAvailable).catch(() => {});
@@ -298,7 +301,7 @@ const Login = () => {
               }}
             >
               <Fingerprint size={19} color="var(--accent-primary)" />
-              <span>{bioLoading ? 'Verificando huella...' : 'Ingresar con huella / Face ID'}</span>
+              <span>{bioLoading ? 'Verificando...' : `Ingresar con ${bioLabel}`}</span>
             </button>
           )}
         </form>
@@ -410,10 +413,12 @@ const Login = () => {
             </div>
 
             <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.2rem', fontWeight: 700, color: '#f8fafc' }}>
-              ¿Activar ingreso con huella?
+              {isIOS ? '¿Activar ingreso con Face ID?' : '¿Activar ingreso con huella?'}
             </h3>
             <p style={{ margin: '0 0 1.2rem', fontSize: '0.86rem', color: '#94a3b8', lineHeight: 1.45 }}>
-              La próxima vez podrás entrar a Mutual Familiar con tu huella dactilar o desbloqueo facial en 1 segundo, sin escribir tu contraseña.
+              {isIOS
+                ? 'La próxima vez podrás entrar a Mutual Familiar con Face ID o Touch ID en 1 segundo, sin escribir tu contraseña.'
+                : 'La próxima vez podrás entrar a Mutual Familiar con tu huella dactilar en 1 segundo, sin escribir tu contraseña.'}
             </p>
 
             {bioOfferError && (

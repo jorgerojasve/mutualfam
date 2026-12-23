@@ -19,6 +19,7 @@ import {
   clearEnrolledBiometricEmail,
   setEnrolledBiometricEmail,
 } from '../../utils/biometrics';
+import { isIOSDevice } from '../../utils/webPush';
 
 export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
   const [activeModal, setActiveModal] = useState(null); // 'verify_email' | 'change_email' | 'change_password' | 'edit_cedula'
@@ -514,7 +515,9 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
           </div>
 
           <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '0 0 0.65rem', lineHeight: 1.4 }}>
-            Ingresa a tu cuenta usando la huella dactilar o desbloqueo facial de tu teléfono, sin guardar tu contraseña.
+            {isIOSDevice()
+              ? 'Ingresa a tu cuenta usando Face ID o Touch ID de tu iPhone, sin guardar tu contraseña.'
+              : 'Ingresa a tu cuenta usando la huella dactilar de tu teléfono, sin guardar tu contraseña.'}
           </p>
 
           {bioCreds.length > 0 && (
