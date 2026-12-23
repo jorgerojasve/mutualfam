@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuthStore, useManifest, membershipApi } from '@civiccore/sdk';
+import { useAuthStore, useManifest, membershipApi, authApi } from '@civiccore/sdk';
 import { KeyRound, HelpCircle, Fingerprint } from 'lucide-react';
 import { EnvBadge } from '../../components/Common/EnvBadge';
 import { AccountRecoveryModal } from '../../components/Common/AccountRecoveryModal';
@@ -9,6 +9,7 @@ import {
   isBiometricAvailable,
   getEnrolledBiometricEmail,
   authenticateWithBiometric,
+  registerBiometricPasskey,
 } from '../../utils/biometrics';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
@@ -25,6 +26,8 @@ const Login = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [bioLoading, setBioLoading] = useState(false);
   const [bioAvailable, setBioAvailable] = useState(false);
+  const [showBioOffer, setShowBioOffer] = useState(false);
+  const [bioOfferError, setBioOfferError] = useState('');
   const [recoveryOpen, setRecoveryOpen] = useState(false);
 
   useEffect(() => {
@@ -32,7 +35,7 @@ const Login = () => {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated && !isLoading) {
+    if (isAuthenticated && !isLoading && !showBioOffer) {
       const authState = useAuthStore.getState();
       const orgs = authState.organizations || [];
       if (orgs.length === 0) {
@@ -41,7 +44,7 @@ const Login = () => {
         navigate('/loans', { replace: true });
       }
     }
-  }, [isAuthenticated, isLoading, navigate]);
+  }, [isAuthenticated, isLoading, showBioOffer, navigate]);
 
   const completePostLoginNavigation = async () => {
     const pendingToken = (() => {
@@ -79,13 +82,57 @@ const Login = () => {
     setError(null);
     setIsLoading(true);
     try {
-      await login(email.trim(), password);
+      const cleanEmail = email.trim().toLowerCase();
+      await login(cleanEmail, password);
+
+      // Sugerir activación biométrica automáticamente en el primer login si el dispositivo es compatible
+      const dismissKey = `mutualfam_bio_prompt_dismissed_${cleanEmail}`;
+      const alreadyDismissed = (() => {
+        try { return localStorage.getItem(dismissKey) === '1'; } catch (_) { return false; }
+      })();
+      const enrolledHere = getEnrolledBiometricEmail() === cleanEmail;
+
+      if (bioAvailable && !alreadyDismissed && !enrolledHere) {
+        try {
+          const credsRes = await authApi.listWebAuthnCredentials();
+          const hasCreds = (credsRes?.credentials || []).length > 0;
+          if (!hasCreds) {
+            setShowBioOffer(true);
+            setIsLoading(false);
+            return;
+          }
+        } catch (_) {}
+      }
+
       await completePostLoginNavigation();
     } catch (err) {
       setError(err?.message || 'Error al iniciar sesión');
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleAcceptBioOffer = async () => {
+    setBioOfferError('');
+    setBioLoading(true);
+    try {
+      await registerBiometricPasskey(email.trim().toLowerCase());
+      setShowBioOffer(false);
+      await completePostLoginNavigation();
+    } catch (err) {
+      setBioOfferError(err?.message || 'No se pudo registrar la huella. Puedes intentarlo nuevamente o continuar.');
+    } finally {
+      setBioLoading(false);
+    }
+  };
+
+  const handleDismissBioOffer = async () => {
+    try {
+      const cleanEmail = email.trim().toLowerCase();
+      if (cleanEmail) localStorage.setItem(`mutualfam_bio_prompt_dismissed_${cleanEmail}`, '1');
+    } catch (_) {}
+    setShowBioOffer(false);
+    await completePostLoginNavigation();
   };
 
   const handleBiometricLogin = async () => {
@@ -319,6 +366,111 @@ const Login = () => {
         onClose={() => setRecoveryOpen(false)}
         initialEmail={email}
       />
+
+      {/* Modal sugerencia automática de ingreso biométrico tras primer login */}
+      {showBioOffer && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1.25rem',
+            zIndex: 99999,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '380px',
+              backgroundColor: 'var(--bg-secondary)',
+              border: '1px solid var(--card-border)',
+              borderRadius: '20px',
+              padding: '1.6rem 1.35rem',
+              textAlign: 'center',
+              boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
+            }}
+          >
+            <div
+              style={{
+                width: '60px',
+                height: '60px',
+                borderRadius: '50%',
+                backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                border: '1px solid rgba(16, 185, 129, 0.4)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 1rem',
+              }}
+            >
+              <Fingerprint size={30} color="var(--accent-primary)" />
+            </div>
+
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.2rem', fontWeight: 700, color: '#f8fafc' }}>
+              ¿Activar ingreso con huella?
+            </h3>
+            <p style={{ margin: '0 0 1.2rem', fontSize: '0.86rem', color: '#94a3b8', lineHeight: 1.45 }}>
+              La próxima vez podrás entrar a Mutual Familiar con tu huella dactilar o desbloqueo facial en 1 segundo, sin escribir tu contraseña.
+            </p>
+
+            {bioOfferError && (
+              <div
+                style={{
+                  marginBottom: '0.9rem',
+                  padding: '0.6rem 0.8rem',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  color: '#fca5a5',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.35,
+                }}
+              >
+                {bioOfferError}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-primary w-full"
+              onClick={handleAcceptBioOffer}
+              disabled={bioLoading}
+              style={{
+                padding: '0.88rem 1rem',
+                borderRadius: '12px',
+                fontSize: '0.96rem',
+                fontWeight: 700,
+                marginBottom: '0.65rem',
+              }}
+            >
+              <Fingerprint size={18} />
+              <span>{bioLoading ? 'Verificando huella...' : 'Sí, activar con mi huella'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDismissBioOffer}
+              disabled={bioLoading}
+              style={{
+                width: '100%',
+                padding: '0.7rem',
+                borderRadius: '10px',
+                background: 'transparent',
+                border: 'none',
+                color: '#94a3b8',
+                fontSize: '0.88rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Ahora no
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
