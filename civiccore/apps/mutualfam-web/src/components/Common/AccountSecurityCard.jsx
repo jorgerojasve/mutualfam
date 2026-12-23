@@ -10,7 +10,15 @@ import {
   AtSign,
   X,
   ChevronRight,
+  Fingerprint,
+  Trash2,
 } from 'lucide-react';
+import {
+  isBiometricAvailable,
+  registerBiometricPasskey,
+  clearEnrolledBiometricEmail,
+  setEnrolledBiometricEmail,
+} from '../../utils/biometrics';
 
 export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
   const [activeModal, setActiveModal] = useState(null); // 'verify_email' | 'change_email' | 'change_password' | 'edit_cedula'
@@ -41,6 +49,70 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
   // Cedula
   const [cedulaPrefix, setCedulaPrefix] = useState('V');
   const [cedulaDigits, setCedulaDigits] = useState('');
+
+  // Biometría (WebAuthn / Passkeys)
+  const [bioAvailable, setBioAvailable] = useState(false);
+  const [bioCreds, setBioCreds] = useState([]);
+  const [bioLoading, setBioLoading] = useState(false);
+  const [bioMsg, setBioMsg] = useState({ type: '', text: '' });
+
+  const loadBiometricState = async () => {
+    const avail = await isBiometricAvailable();
+    setBioAvailable(avail);
+    if (isOffline) return;
+    try {
+      const res = await authApi.listWebAuthnCredentials();
+      const creds = res?.credentials || [];
+      setBioCreds(creds);
+      if (creds.length > 0 && user?.email) {
+        setEnrolledBiometricEmail(user.email);
+      }
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    loadBiometricState();
+  }, [user?.id, isOffline]);
+
+  const handleRegisterBiometric = async () => {
+    if (isOffline || bioLoading) return;
+    setBioLoading(true);
+    setBioMsg({ type: '', text: '' });
+    try {
+      await registerBiometricPasskey(user?.email || '');
+      await loadBiometricState();
+      setBioMsg({
+        type: 'success',
+        text: '¡Huella registrada! La próxima vez podrás ingresar con un solo toque sin escribir tu clave.',
+      });
+    } catch (err) {
+      setBioMsg({
+        type: 'error',
+        text: err?.message || 'No se pudo activar el ingreso biométrico.',
+      });
+    } finally {
+      setBioLoading(false);
+    }
+  };
+
+  const handleDeleteBiometric = async (credId) => {
+    if (isOffline || bioLoading) return;
+    setBioLoading(true);
+    setBioMsg({ type: '', text: '' });
+    try {
+      await authApi.deleteWebAuthnCredential(credId);
+      const remaining = bioCreds.filter((c) => c.id !== credId);
+      setBioCreds(remaining);
+      if (remaining.length === 0) {
+        clearEnrolledBiometricEmail();
+      }
+      setBioMsg({ type: 'info', text: 'Dispositivo biométrico eliminado.' });
+    } catch (err) {
+      setBioMsg({ type: 'error', text: extractErr(err) });
+    } finally {
+      setBioLoading(false);
+    }
+  };
 
   const extractErr = (err) =>
     err?.response?.data?.detail || err?.message || 'Ocurrió un error. Intenta nuevamente.';
@@ -407,6 +479,145 @@ export function AccountSecurityCard({ user, isOffline, onUserUpdated }) {
           <span>Cambiar clave</span>
         </button>
       </div>
+
+      {/* Ingreso Biométrico (Huella dactilar / Face ID vía WebAuthn) */}
+      {(bioAvailable || bioCreds.length > 0) && (
+        <div
+          style={{
+            marginTop: '0.9rem',
+            paddingTop: '0.85rem',
+            borderTop: '1px solid rgba(255,255,255,0.06)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <Fingerprint size={17} color="#34d399" />
+              <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#f8fafc' }}>
+                Ingreso con Huella / Biometría
+              </span>
+            </div>
+            {bioCreds.length > 0 && (
+              <span
+                style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  color: '#34d399',
+                  backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                  border: '1px solid rgba(16, 185, 129, 0.35)',
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                }}
+              >
+                Activo ({bioCreds.length})
+              </span>
+            )}
+          </div>
+
+          <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '0 0 0.65rem', lineHeight: 1.4 }}>
+            Ingresa a tu cuenta usando la huella dactilar o desbloqueo facial de tu teléfono, sin guardar tu contraseña.
+          </p>
+
+          {bioCreds.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.65rem' }}>
+              {bioCreds.map((c) => (
+                <div
+                  key={c.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.5rem',
+                    padding: '0.5rem 0.7rem',
+                    borderRadius: '10px',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--card-border)',
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#f1f5f9', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {c.device_name || 'Dispositivo biométrico'}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                      {c.last_used_at
+                        ? `Último uso: ${new Date(c.last_used_at).toLocaleDateString()}`
+                        : c.created_at
+                          ? `Registrado: ${new Date(c.created_at).toLocaleDateString()}`
+                          : 'Vinculado'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBiometric(c.id)}
+                    disabled={bioLoading || isOffline}
+                    title="Eliminar huella de este dispositivo"
+                    style={{
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      border: '1px solid rgba(239, 68, 68, 0.3)',
+                      borderRadius: '8px',
+                      color: '#fca5a5',
+                      padding: '5px 7px',
+                      cursor: isOffline ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {bioAvailable && (
+            <button
+              type="button"
+              onClick={handleRegisterBiometric}
+              disabled={bioLoading || isOffline}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.45rem',
+                padding: '0.68rem 0.9rem',
+                borderRadius: '10px',
+                backgroundColor: bioCreds.length > 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(16, 185, 129, 0.2)',
+                border: '1px solid rgba(16, 185, 129, 0.45)',
+                color: '#6ee7b7',
+                fontSize: '0.84rem',
+                fontWeight: 700,
+                cursor: isOffline ? 'not-allowed' : 'pointer',
+              }}
+            >
+              <Fingerprint size={16} />
+              <span>
+                {bioLoading
+                  ? 'Verificando huella...'
+                  : bioCreds.length > 0
+                    ? 'Registrar huella en este dispositivo'
+                    : 'Activar ingreso con huella'}
+              </span>
+            </button>
+          )}
+
+          {bioMsg.text && (
+            <p
+              style={{
+                margin: '0.55rem 0 0',
+                fontSize: '0.78rem',
+                color:
+                  bioMsg.type === 'error'
+                    ? '#fca5a5'
+                    : bioMsg.type === 'success'
+                      ? '#6ee7b7'
+                      : '#93c5fd',
+              }}
+            >
+              {bioMsg.text}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Modal Portal */}
       {activeModal &&

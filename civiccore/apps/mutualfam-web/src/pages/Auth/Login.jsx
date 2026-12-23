@@ -1,24 +1,35 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuthStore, useManifest, membershipApi } from '@civiccore/sdk';
-import { KeyRound, HelpCircle } from 'lucide-react';
+import { KeyRound, HelpCircle, Fingerprint } from 'lucide-react';
 import { EnvBadge } from '../../components/Common/EnvBadge';
 import { AccountRecoveryModal } from '../../components/Common/AccountRecoveryModal';
 import { getEnvironmentConfig } from '../../utils/env';
+import {
+  isBiometricAvailable,
+  getEnrolledBiometricEmail,
+  authenticateWithBiometric,
+} from '../../utils/biometrics';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
 
 const Login = () => {
-  const { login, isAuthenticated } = useAuthStore();
+  const { login, loginWithTokens, isAuthenticated } = useAuthStore();
   const manifest = useManifest();
   const envConfig = getEnvironmentConfig();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => getEnrolledBiometricEmail());
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [bioLoading, setBioLoading] = useState(false);
+  const [bioAvailable, setBioAvailable] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+
+  useEffect(() => {
+    isBiometricAvailable().then(setBioAvailable).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated && !isLoading) {
@@ -32,45 +43,62 @@ const Login = () => {
     }
   }, [isAuthenticated, isLoading, navigate]);
 
+  const completePostLoginNavigation = async () => {
+    const pendingToken = (() => {
+      try { return localStorage.getItem('pending_join_token'); } catch (_) { return null; }
+    })();
+    if (pendingToken) {
+      try {
+        const joinRes = await membershipApi.joinOrganization(pendingToken);
+        localStorage.removeItem('pending_join_token');
+        if (joinRes?.organization_id) {
+          localStorage.setItem('organizationId', String(joinRes.organization_id));
+          localStorage.setItem('active_org_id', String(joinRes.organization_id));
+        }
+        navigate('/loans', { replace: true });
+        return;
+      } catch (joinErr) {
+        console.warn('Auto-join post-login error:', joinErr);
+      }
+    }
+
+    const authState = useAuthStore.getState();
+    const orgs = authState.organizations || [];
+    if (orgs.length === 0) {
+      navigate('/select-mutual', { replace: true });
+    } else if (orgs.length === 1) {
+      navigate('/loans', { replace: true });
+    } else {
+      const stored = localStorage.getItem('active_org_id');
+      navigate(stored ? '/loans' : '/select-mutual', { replace: true });
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
     setIsLoading(true);
     try {
       await login(email.trim(), password);
-
-      const pendingToken = (() => {
-        try { return localStorage.getItem('pending_join_token'); } catch (_) { return null; }
-      })();
-      if (pendingToken) {
-        try {
-          const joinRes = await membershipApi.joinOrganization(pendingToken);
-          localStorage.removeItem('pending_join_token');
-          if (joinRes?.organization_id) {
-            localStorage.setItem('organizationId', String(joinRes.organization_id));
-            localStorage.setItem('active_org_id', String(joinRes.organization_id));
-          }
-          navigate('/loans', { replace: true });
-          return;
-        } catch (joinErr) {
-          console.warn('Auto-join post-login error:', joinErr);
-        }
-      }
-
-      const authState = useAuthStore.getState();
-      const orgs = authState.organizations || [];
-      if (orgs.length === 0) {
-        navigate('/select-mutual', { replace: true });
-      } else if (orgs.length === 1) {
-        navigate('/loans', { replace: true });
-      } else {
-        const stored = localStorage.getItem('active_org_id');
-        navigate(stored ? '/loans' : '/select-mutual', { replace: true });
-      }
+      await completePostLoginNavigation();
     } catch (err) {
       setError(err?.message || 'Error al iniciar sesión');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleBiometricLogin = async () => {
+    setError(null);
+    setBioLoading(true);
+    try {
+      const tokenData = await authenticateWithBiometric(email.trim());
+      await loginWithTokens(tokenData.access_token, tokenData.refresh_token);
+      await completePostLoginNavigation();
+    } catch (err) {
+      setError(err?.message || 'No se pudo ingresar con huella dactilar');
+    } finally {
+      setBioLoading(false);
     }
   };
 
@@ -195,10 +223,37 @@ const Login = () => {
               fontSize: '1rem',
               fontWeight: 700,
             }}
-            disabled={isLoading}
+            disabled={isLoading || bioLoading}
           >
             {isLoading ? 'Autenticando...' : 'Iniciar Sesión'}
           </button>
+
+          {bioAvailable && (
+            <button
+              type="button"
+              onClick={handleBiometricLogin}
+              disabled={isLoading || bioLoading}
+              style={{
+                width: '100%',
+                marginTop: '0.7rem',
+                padding: '0.82rem 1rem',
+                borderRadius: '12px',
+                border: '1px solid var(--card-border)',
+                backgroundColor: 'var(--bg-primary)',
+                color: '#e2e8f0',
+                fontSize: '0.94rem',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.5rem',
+                cursor: 'pointer',
+              }}
+            >
+              <Fingerprint size={19} color="var(--accent-primary)" />
+              <span>{bioLoading ? 'Verificando huella...' : 'Ingresar con huella / Face ID'}</span>
+            </button>
+          )}
         </form>
 
         <div className="text-center" style={{ marginTop: '1.25rem' }}>

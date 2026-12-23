@@ -20,7 +20,7 @@ from civiccore.core.auth import (
     create_refresh_token,
     decode_access_token,
 )
-from models import AccountRecoveryToken, UserPaymentConfig
+from models import AccountRecoveryToken, UserPaymentConfig, WebAuthnCredential
 from routers.membership import get_current_user
 from services.email_service import (
     build_otp_email,
@@ -517,6 +517,408 @@ def update_identifier(
     current_user.identifier = norm
     db.commit()
     return {"message": "Cédula actualizada correctamente.", "identifier": norm}
+
+
+# =============================================================================
+# WebAuthn / Passkeys (Ingreso Biométrico: Huella dactilar Android / Face ID iOS)
+# =============================================================================
+
+import base64
+import time as _time
+from urllib.parse import urlparse
+
+_WEBAUTHN_CHALLENGE_TTL_SECONDS = 300
+_webauthn_challenges: dict = {}
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(val: str) -> bytes:
+    padding = "=" * ((4 - len(val) % 4) % 4)
+    return base64.urlsafe_b64decode(val + padding)
+
+
+def _prune_webauthn_challenges():
+    now = _time.time()
+    expired = [k for k, v in _webauthn_challenges.items() if now - v.get("ts", 0) > _WEBAUTHN_CHALLENGE_TTL_SECONDS]
+    for k in expired:
+        _webauthn_challenges.pop(k, None)
+
+
+def _resolve_webauthn_origin_and_rp(request: Request) -> tuple[str, str]:
+    """
+    Deriva rp_id y expected_origin desde el header Origin (o Referer) del navegador,
+    permitiendo mutualfam.vercel.app, mutualfam-qa.vercel.app y localhost.
+    """
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        ref = (request.headers.get("referer") or "").strip()
+        if ref:
+            parsed_ref = urlparse(ref)
+            if parsed_ref.scheme and parsed_ref.netloc:
+                origin = f"{parsed_ref.scheme}://{parsed_ref.netloc}"
+
+    if not origin:
+        origin = "https://mutualfam-qa.vercel.app" if is_qa_environment() else "https://mutualfam.vercel.app"
+
+    parsed = urlparse(origin)
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        raise HTTPException(status_code=400, detail="Origen de solicitud WebAuthn inválido.")
+
+    allowed_local = hostname in ("localhost", "127.0.0.1")
+    allowed_vercel = hostname.endswith(".vercel.app") and "mutualfam" in hostname
+    extra_hosts = [
+        h.strip().lower()
+        for h in (settings.model_extra.get("WEBAUTHN_ALLOWED_HOSTS", "") if hasattr(settings, "model_extra") and settings.model_extra else "").split(",")
+        if h.strip()
+    ]
+    import os as _os
+    env_hosts = [h.strip().lower() for h in _os.getenv("WEBAUTHN_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    if not (allowed_local or allowed_vercel or hostname in extra_hosts or hostname in env_hosts):
+        raise HTTPException(status_code=400, detail=f"Dominio no autorizado para biometría: {hostname}")
+
+    return hostname, origin
+
+
+def _infer_device_name(user_agent: str) -> str:
+    ua = (user_agent or "").lower()
+    if "iphone" in ua:
+        return "iPhone (Face ID / Touch ID)"
+    if "ipad" in ua:
+        return "iPad (Biometría)"
+    if "android" in ua:
+        return "Android (Huella dactilar)"
+    if "macintosh" in ua or "mac os" in ua:
+        return "Mac (Touch ID)"
+    if "windows" in ua:
+        return "Windows Hello"
+    return "Este dispositivo"
+
+
+@router.get("/webauthn/credentials")
+def list_webauthn_credentials(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    creds = (
+        db.query(WebAuthnCredential)
+        .filter(WebAuthnCredential.user_id == current_user.id)
+        .order_by(WebAuthnCredential.created_at.desc())
+        .all()
+    )
+    return {
+        "enabled": True,
+        "credentials": [
+            {
+                "id": c.id,
+                "device_name": c.device_name,
+                "rp_id": c.rp_id,
+                "created_at": c.created_at.isoformat() if c.created_at else None,
+                "last_used_at": c.last_used_at.isoformat() if c.last_used_at else None,
+            }
+            for c in creds
+        ],
+    }
+
+
+@router.delete("/webauthn/credentials/{cred_id}")
+def delete_webauthn_credential(
+    cred_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    cred = (
+        db.query(WebAuthnCredential)
+        .filter(WebAuthnCredential.id == cred_id, WebAuthnCredential.user_id == current_user.id)
+        .first()
+    )
+    if not cred:
+        raise HTTPException(status_code=404, detail="Dispositivo biométrico no encontrado.")
+    db.delete(cred)
+    db.commit()
+    return {"status": "deleted", "id": cred_id}
+
+
+class WebAuthnRegisterOptionsRequest(BaseModel):
+    device_name: Optional[str] = None
+
+
+@router.post("/webauthn/register/options")
+def webauthn_register_options(
+    request: Request,
+    payload: Optional[WebAuthnRegisterOptionsRequest] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        from webauthn import generate_registration_options, options_to_json
+        from webauthn.helpers.structs import (
+            AuthenticatorAttachment,
+            AuthenticatorSelectionCriteria,
+            PublicKeyCredentialDescriptor,
+            ResidentKeyRequirement,
+            UserVerificationRequirement,
+        )
+    except ImportError:
+        raise HTTPException(status_code=503, detail="El módulo WebAuthn no está disponible en el servidor.")
+
+    rp_id, expected_origin = _resolve_webauthn_origin_and_rp(request)
+    existing_creds = (
+        db.query(WebAuthnCredential)
+        .filter(WebAuthnCredential.user_id == current_user.id, WebAuthnCredential.rp_id == rp_id)
+        .all()
+    )
+    exclude_list = [
+        PublicKeyCredentialDescriptor(id=_b64url_decode(c.credential_id))
+        for c in existing_creds
+    ]
+
+    display_name = (
+        f"{current_user.first_name or ''} {current_user.last_name or ''}".strip()
+        or current_user.email
+    )
+    options = generate_registration_options(
+        rp_id=rp_id,
+        rp_name="Mutual Familiar (QA)" if is_qa_environment() else "Mutual Familiar",
+        user_id=str(current_user.id).encode("utf-8"),
+        user_name=current_user.email,
+        user_display_name=display_name,
+        exclude_credentials=exclude_list,
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            authenticator_attachment=AuthenticatorAttachment.PLATFORM,
+            resident_key=ResidentKeyRequirement.PREFERRED,
+            user_verification=UserVerificationRequirement.REQUIRED,
+        ),
+        timeout=60000,
+    )
+
+    _prune_webauthn_challenges()
+    challenge_id = secrets.token_urlsafe(24)
+    _webauthn_challenges[challenge_id] = {
+        "challenge": options.challenge,
+        "user_id": current_user.id,
+        "rp_id": rp_id,
+        "origin": expected_origin,
+        "purpose": "register",
+        "device_name": (payload.device_name if payload and payload.device_name else None),
+        "ts": _time.time(),
+    }
+
+    return {
+        "challenge_id": challenge_id,
+        "options": json.loads(options_to_json(options)),
+    }
+
+
+class WebAuthnRegisterVerifyRequest(BaseModel):
+    challenge_id: str
+    credential: dict
+    device_name: Optional[str] = None
+
+
+@router.post("/webauthn/register/verify")
+def webauthn_register_verify(
+    req: WebAuthnRegisterVerifyRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        from webauthn import verify_registration_response
+    except ImportError:
+        raise HTTPException(status_code=503, detail="El módulo WebAuthn no está disponible en el servidor.")
+
+    _prune_webauthn_challenges()
+    state = _webauthn_challenges.pop(req.challenge_id, None)
+    if not state or state.get("purpose") != "register" or state.get("user_id") != current_user.id:
+        raise HTTPException(status_code=400, detail="El reto biométrico expiró o no es válido. Intenta nuevamente.")
+
+    try:
+        verification = verify_registration_response(
+            credential=req.credential,
+            expected_challenge=state["challenge"],
+            expected_rp_id=state["rp_id"],
+            expected_origin=state["origin"],
+            require_user_verification=True,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"No se pudo verificar la huella/biometría: {exc}")
+
+    cred_id_b64 = _b64url_encode(verification.credential_id)
+    pub_key_b64 = _b64url_encode(verification.credential_public_key)
+    device_name = (
+        (req.device_name or "").strip()
+        or (state.get("device_name") or "").strip()
+        or _infer_device_name(request.headers.get("user-agent", ""))
+    )[:150]
+    transports_raw = req.credential.get("response", {}).get("transports") or []
+    transports_str = ",".join(str(t) for t in transports_raw)[:200] if isinstance(transports_raw, list) else None
+
+    existing = db.query(WebAuthnCredential).filter(WebAuthnCredential.credential_id == cred_id_b64).first()
+    if existing:
+        existing.user_id = current_user.id
+        existing.public_key = pub_key_b64
+        existing.sign_count = verification.sign_count
+        existing.rp_id = state["rp_id"]
+        existing.device_name = device_name
+        existing.transports = transports_str
+        cred_obj = existing
+    else:
+        cred_obj = WebAuthnCredential(
+            user_id=current_user.id,
+            credential_id=cred_id_b64,
+            public_key=pub_key_b64,
+            sign_count=verification.sign_count,
+            rp_id=state["rp_id"],
+            device_name=device_name,
+            transports=transports_str,
+        )
+        db.add(cred_obj)
+
+    db.commit()
+    db.refresh(cred_obj)
+
+    return {
+        "status": "registered",
+        "credential": {
+            "id": cred_obj.id,
+            "device_name": cred_obj.device_name,
+            "rp_id": cred_obj.rp_id,
+            "created_at": cred_obj.created_at.isoformat() if cred_obj.created_at else None,
+        },
+    }
+
+
+class WebAuthnLoginOptionsRequest(BaseModel):
+    email: Optional[str] = None
+
+
+@router.post("/webauthn/login/options")
+def webauthn_login_options(
+    request: Request,
+    payload: Optional[WebAuthnLoginOptionsRequest] = None,
+    db: Session = Depends(get_db),
+):
+    try:
+        from webauthn import generate_authentication_options, options_to_json
+        from webauthn.helpers.structs import (
+            PublicKeyCredentialDescriptor,
+            UserVerificationRequirement,
+        )
+    except ImportError:
+        raise HTTPException(status_code=503, detail="El módulo WebAuthn no está disponible en el servidor.")
+
+    rp_id, expected_origin = _resolve_webauthn_origin_and_rp(request)
+    email = (payload.email or "").strip().lower() if payload and payload.email else ""
+    allow_credentials = []
+
+    if email:
+        user = db.query(User).filter(func.lower(User.email) == email).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="No encontramos una huella registrada para ese correo.")
+        creds = (
+            db.query(WebAuthnCredential)
+            .filter(WebAuthnCredential.user_id == user.id, WebAuthnCredential.rp_id == rp_id)
+            .all()
+        )
+        if not creds:
+            raise HTTPException(
+                status_code=404,
+                detail="Esta cuenta aún no tiene ingreso biométrico activado. Inicia sesión con tu contraseña y actívalo en Perfil.",
+            )
+        allow_credentials = [
+            PublicKeyCredentialDescriptor(id=_b64url_decode(c.credential_id))
+            for c in creds
+        ]
+
+    options = generate_authentication_options(
+        rp_id=rp_id,
+        allow_credentials=allow_credentials or None,
+        user_verification=UserVerificationRequirement.REQUIRED,
+        timeout=60000,
+    )
+
+    _prune_webauthn_challenges()
+    challenge_id = secrets.token_urlsafe(24)
+    _webauthn_challenges[challenge_id] = {
+        "challenge": options.challenge,
+        "rp_id": rp_id,
+        "origin": expected_origin,
+        "purpose": "login",
+        "ts": _time.time(),
+    }
+
+    return {
+        "challenge_id": challenge_id,
+        "options": json.loads(options_to_json(options)),
+    }
+
+
+class WebAuthnLoginVerifyRequest(BaseModel):
+    challenge_id: str
+    credential: dict
+
+
+@router.post("/webauthn/login/verify")
+def webauthn_login_verify(
+    req: WebAuthnLoginVerifyRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        from webauthn import verify_authentication_response
+    except ImportError:
+        raise HTTPException(status_code=503, detail="El módulo WebAuthn no está disponible en el servidor.")
+
+    _prune_webauthn_challenges()
+    state = _webauthn_challenges.pop(req.challenge_id, None)
+    if not state or state.get("purpose") != "login":
+        raise HTTPException(status_code=400, detail="El reto biométrico expiró. Intenta nuevamente.")
+
+    raw_cred_id = (req.credential.get("id") or req.credential.get("rawId") or "").strip()
+    if not raw_cred_id:
+        raise HTTPException(status_code=400, detail="Credencial biométrica incompleta.")
+
+    cred_obj = (
+        db.query(WebAuthnCredential)
+        .filter(WebAuthnCredential.credential_id == raw_cred_id, WebAuthnCredential.rp_id == state["rp_id"])
+        .first()
+    )
+    if not cred_obj:
+        raise HTTPException(status_code=401, detail="Esta huella no está vinculada a ninguna cuenta activa en este entorno.")
+
+    user = db.query(User).filter(User.id == cred_obj.user_id).first()
+    if not user or not getattr(user, "is_active", True):
+        raise HTTPException(status_code=401, detail="Usuario no encontrado o inactivo.")
+
+    try:
+        verification = verify_authentication_response(
+            credential=req.credential,
+            expected_challenge=state["challenge"],
+            expected_rp_id=state["rp_id"],
+            expected_origin=state["origin"],
+            credential_public_key=_b64url_decode(cred_obj.public_key),
+            credential_current_sign_count=cred_obj.sign_count or 0,
+            require_user_verification=True,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail=f"Verificación biométrica fallida: {exc}")
+
+    cred_obj.sign_count = verification.new_sign_count
+    cred_obj.last_used_at = _utcnow()
+    db.commit()
+
+    access_token = create_access_token(data={"sub": user.email, "user_id": user.id})
+    refresh_token = create_refresh_token(data={"sub": user.email, "user_id": user.id})
+
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+        "email": user.email,
+    }
 
 
 @router.get("/sandbox-last-otp")

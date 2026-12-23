@@ -200,8 +200,9 @@ export const useAuthStore = create((set, get) => ({
     const { storage } = getConfig();
     await storage.removeItem('cached_user_payment_methods');
     await storage.setItem('jwt_token', tokenResponse.access_token);
-    await storage.setItem('biometric_email', email);
-    await storage.setItem('biometric_password', password);
+    if (tokenResponse.refresh_token) {
+      await storage.setItem('refresh_token', tokenResponse.refresh_token);
+    }
     const rawUser = await authApi.me();
     const user = { ...rawUser, nombre: rawUser.first_name, apellido: rawUser.last_name, cedula: rawUser.identifier };
     const { orgs, targetOrg } = await resolveActiveOrg(rawUser, storage);
@@ -210,6 +211,24 @@ export const useAuthStore = create((set, get) => ({
     if (targetOrg?.id) {
       wsClient.connect(tokenResponse.access_token, String(targetOrg.id));
     }
+  },
+
+  loginWithTokens: async (accessToken, refreshToken = null) => {
+    const { storage } = getConfig();
+    await storage.removeItem('cached_user_payment_methods');
+    await storage.setItem('jwt_token', accessToken);
+    if (refreshToken) {
+      await storage.setItem('refresh_token', refreshToken);
+    }
+    const rawUser = await authApi.me();
+    const user = { ...rawUser, nombre: rawUser.first_name, apellido: rawUser.last_name, cedula: rawUser.identifier };
+    const { orgs, targetOrg } = await resolveActiveOrg(rawUser, storage);
+    set({ isAuthenticated: true, isOffline: false, user, organizations: orgs, activeOrg: targetOrg });
+
+    if (targetOrg?.id) {
+      wsClient.connect(accessToken, String(targetOrg.id));
+    }
+    return { user, organizations: orgs, activeOrg: targetOrg };
   },
 
   loginBiometric: async () => {
@@ -235,8 +254,9 @@ export const useAuthStore = create((set, get) => ({
     const { storage } = getConfig();
     await storage.removeItem('cached_user_payment_methods');
     await storage.setItem('jwt_token', tokenResponse.access_token);
-    await storage.setItem('biometric_email', userData.email);
-    await storage.setItem('biometric_password', userData.password);
+    if (tokenResponse.refresh_token) {
+      await storage.setItem('refresh_token', tokenResponse.refresh_token);
+    }
     const rawUser = await authApi.me();
     const user = { ...rawUser, nombre: rawUser.first_name, apellido: rawUser.last_name, cedula: rawUser.identifier };
     const { orgs, targetOrg } = await resolveActiveOrg(rawUser, storage);
