@@ -142,6 +142,12 @@ export const authApi = {
   sendEmailVerification: (new_email = null) => request('/auth/send-email-verification', { method: 'POST', body: JSON.stringify(new_email ? { new_email } : {}) }),
   confirmEmail: (code, new_email = null) => request('/auth/confirm-email', { method: 'POST', body: JSON.stringify(new_email ? { code, new_email } : { code }) }),
   updateIdentifier: (identifier) => request('/auth/update-identifier', { method: 'POST', body: JSON.stringify({ identifier }) }),
+  listWebAuthnCredentials: () => request('/auth/webauthn/credentials'),
+  deleteWebAuthnCredential: (id) => request(`/auth/webauthn/credentials/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  webAuthnRegisterOptions: (device_name = null) => request('/auth/webauthn/register/options', { method: 'POST', body: JSON.stringify(device_name ? { device_name } : {}) }),
+  webAuthnRegisterVerify: (payload) => request('/auth/webauthn/register/verify', { method: 'POST', body: JSON.stringify(payload) }),
+  webAuthnLoginOptions: (email = null) => request('/auth/webauthn/login/options', { method: 'POST', body: JSON.stringify(email ? { email } : {}) }),
+  webAuthnLoginVerify: (payload) => request('/auth/webauthn/login/verify', { method: 'POST', body: JSON.stringify(payload) }),
 };
 
 // ─────────────────────────────────────────────

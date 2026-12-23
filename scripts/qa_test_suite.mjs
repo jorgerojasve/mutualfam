@@ -1250,6 +1250,47 @@ async function executeTestSuite() {
   });
 
   // ============================================================================
+  // SUITE 15: Ingreso Biométrico (WebAuthn / Passkeys)
+  // ============================================================================
+  console.log(`\n${c.bold}${c.magenta}▶ MÓDULO 15: Ingreso Biométrico (WebAuthn / Passkeys)${c.reset}`);
+
+  await runTest('Biometria', 'GET /auth/webauthn/credentials y POST /auth/webauthn/register/options generan reto WebAuthn válido', async () => {
+    const listRes = await apiGet('/auth/webauthn/credentials', ctx.founderToken, ctx.org1Id);
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.data.enabled, true);
+    assert.ok(Array.isArray(listRes.data.credentials));
+
+    const optRes = await apiPost('/auth/webauthn/register/options', { device_name: 'QA Android' }, ctx.founderToken, ctx.org1Id, {
+      Origin: 'https://mutualfam-qa.vercel.app',
+    });
+    assert.equal(optRes.status, 200);
+    assert.ok(optRes.data.challenge_id);
+    assert.equal(optRes.data.options.rp.id, 'mutualfam-qa.vercel.app');
+    assert.ok(optRes.data.options.challenge);
+    assert.equal(optRes.data.options.authenticatorSelection.userVerification, 'required');
+  });
+
+  await runTest('Biometria', 'Login biométrico rechaza cuenta sin huella (404), entrega reto discoverable (200) y rechaza reto inválido (400)', async () => {
+    const noCred = await apiPost('/auth/webauthn/login/options', { email: ctx.founderEmail }, null, null, {
+      Origin: 'https://mutualfam-qa.vercel.app',
+    });
+    assert.equal(noCred.status, 404);
+
+    const disc = await apiPost('/auth/webauthn/login/options', {}, null, null, {
+      Origin: 'https://mutualfam-qa.vercel.app',
+    });
+    assert.equal(disc.status, 200);
+    assert.ok(disc.data.challenge_id);
+    assert.equal(disc.data.options.rpId, 'mutualfam-qa.vercel.app');
+
+    const badVerify = await apiPost('/auth/webauthn/login/verify', {
+      challenge_id: 'reto-inexistente-qa',
+      credential: { id: 'fake' },
+    });
+    assert.equal(badVerify.status, 400);
+  });
+
+  // ============================================================================
   // RESUMEN Y REPORTE FINAL
   // ============================================================================
   console.log(`\n${c.bold}${c.cyan}====================================================================${c.reset}`);

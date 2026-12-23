@@ -375,4 +375,22 @@ class ProductPollVote(Base):
     user = relationship("User", foreign_keys=[user_id])
 
 
+class WebAuthnCredential(Base):
+    """
+    Credenciales WebAuthn / Passkeys para ingreso biométrico (huella dactilar en Android Chrome,
+    Face ID / Touch ID en iOS Safari 16+). La clave privada nunca sale del dispositivo.
+    """
+    __tablename__ = "mutualfam_webauthn_credentials"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    credential_id = Column(String(512), unique=True, nullable=False, index=True)
+    public_key = Column(Text, nullable=False)  # base64url de la clave pública COSE
+    sign_count = Column(Integer, default=0, nullable=False)
+    rp_id = Column(String(150), nullable=False, index=True)
+    device_name = Column(String(150), default="Este dispositivo", nullable=False)
+    transports = Column(String(200), nullable=True)
+    created_at = Column(DateTime, default=utcnow)
+    last_used_at = Column(DateTime, nullable=True)
+
     user = relationship("User", foreign_keys=[user_id])
