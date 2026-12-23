@@ -1232,10 +1232,10 @@ html, body, #root {
 .profile-container {
   max-width: 580px;
   margin: 0 auto;
-  padding-bottom: 1.5rem;
+  padding-bottom: 2.5rem;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.9rem;
 }
 
 .profile-screen-title {
@@ -1375,8 +1375,8 @@ html, body, #root {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.55rem 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  padding: 0.5rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   font-size: 0.88rem;
 }
 
@@ -1472,13 +1472,13 @@ html, body, #root {
 }
 
 .profile-logout-btn {
-  background: rgba(239, 68, 68, 0.15);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #fca5a5;
+  background: #ef4444;
+  border: none;
+  color: #ffffff;
   border-radius: 14px;
-  padding: 0.85rem 1rem;
-  font-size: 0.95rem;
-  font-weight: 600;
+  padding: 0.88rem 1rem;
+  font-size: 0.96rem;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1486,10 +1486,11 @@ html, body, #root {
   cursor: pointer;
   transition: all 0.2s ease;
   width: 100%;
+  margin-top: 0.25rem;
 }
 
 .profile-logout-btn:hover {
-  background: rgba(239, 68, 68, 0.25);
+  background: #dc2626;
   color: white;
 }
 
