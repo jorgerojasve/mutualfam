@@ -1,0 +1,130 @@
+f9fd7531-677d-5cea-8de7-2fbdf5ed5a84@tokens.fly.io
+==> Verifying app config
+Validating fly.qa.toml
+[32m✓[0m Configuration is valid
+--> Verified app config
+==> Building image
+
+WARN Build context is 222 MB across 716 files. It is uploaded to the builder on
+     every deploy, and a large context can make builds noticeably slower.
+     Largest paths in the context:
+       .git/       211 MB
+       civiccore/  10 MB
+     If some of these don't need to be in the image, add them to .dockerignore:
+     https://docs.docker.com/build/concepts/context/#dockerignore-files
+     (disable with --build-context-warn-size 0)
+Setting up a Depot builder...
+==> Building image with Depot
+--> build:  (​)
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.09kB 0.1s done
+#1 DONE 0.1s
+
+#2 [internal] load metadata for docker.io/library/python:3.11-slim
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 273B 0.1s done
+#3 DONE 0.1s
+
+#4 [1/9] FROM docker.io/library/python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf
+#4 resolve docker.io/library/python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 682.73kB 0.2s done
+#5 DONE 0.2s
+
+#6 [3/9] RUN apt-get update && apt-get install -y --no-install-recommends     sqlite3     && rm -rf /var/lib/apt/lists/*
+#6 CACHED
+
+#7 [2/9] WORKDIR /app
+#7 CACHED
+
+#8 [6/9] COPY civiccore/backend /civiccore_backend
+#8 CACHED
+
+#9 [4/9] COPY civiccore/backend/requirements.txt /app/requirements.txt
+#9 CACHED
+
+#10 [5/9] RUN grep -v "\-e " /app/requirements.txt > /app/req_prod.txt && pip install --no-cache-dir -r /app/req_prod.txt
+#10 CACHED
+
+#11 [7/9] RUN pip install --no-cache-dir /civiccore_backend
+#11 CACHED
+
+#12 [8/9] COPY civiccore/apps/mutualfam /app
+#12 DONE 0.0s
+
+#13 [9/9] RUN mkdir -p /app/data
+#13 DONE 0.1s
+
+#14 exporting to image
+#14 exporting layers 0.1s done
+#14 exporting manifest sha256:0544e2a949c8b3745ca49974e67aff3cbdc140aee578fcce0e180c1ed26213c1 done
+#14 exporting config sha256:d7478c0b39ac3472500141ecaf771a20e7301972d504afaedd31a4b3f14c1121 done
+#14 pushing layers for registry.fly.io/mutualfam-qa-backend:deployment-01MAHGWTQ17N06427E0RNHDS7K@sha256:0544e2a949c8b3745ca49974e67aff3cbdc140aee578fcce0e180c1ed26213c1
+#14 pushing layer sha256:190b4e12fdca87e478bdafa05002de43098890d3fd9b8b22bf6d9aefa452c552
+#14 pushing layer sha256:b254735759e7bf3fd0b5ff086ad979adfc84cf4b0ef86861805b4e80cbe15e72
+#14 pushing layer sha256:62a6fb2f9f01899ae27db98905be57b9c5d1f5939b511075be567a29ece3088b
+#14 pushing layer sha256:a64060b4f0147130468903c4f77363b54beca34b4d75cee2c77957a5f2717a40 0.1s done
+#14 pushing layer sha256:e9eef3c8414ceeb572e6efa06e2389d01cef1492be8ad67688879014034cff24
+#14 pushing layer sha256:c0c891d99a61ac7f629024dbd944d65c9120325efc9528e7c09dbdbf2fe15c16
+#14 pushing layer sha256:9b6a896a2c8b9bc28f994c02b32f8a9782a08cc855a03588b7530190e6d04e45
+#14 pushing layer sha256:5f91e567ff375e0d9990c86b108fbbfdbdba8b7df94609e8d1e091420876814c
+#14 pushing layer sha256:d7478c0b39ac3472500141ecaf771a20e7301972d504afaedd31a4b3f14c1121
+#14 pushing layer sha256:51376629cb947c719e4294afdacdac72ca72742197cd6c5fde23ec84edfa8bc0
+#14 pushing layer sha256:69095e681f6b8f9d079e50ee79e9b7d1ced2c56065b5827b6086a6cd87798ed6
+#14 pushing layer sha256:456f94661831efec622223e918e29f2117d6a6adb6e2c38b7b5c24db3f32fa3f
+#14 pushing layer sha256:b7de7e3eec16911af72da3f59660d3d82cad38e8c78bd40b4ff3508e47cff06e
+#14 pushing layer sha256:62a6fb2f9f01899ae27db98905be57b9c5d1f5939b511075be567a29ece3088b 0.1s done
+#14 pushing layer sha256:e9eef3c8414ceeb572e6efa06e2389d01cef1492be8ad67688879014034cff24 0.2s done
+#14 pushing layer sha256:51376629cb947c719e4294afdacdac72ca72742197cd6c5fde23ec84edfa8bc0 0.1s done
+#14 pushing layer sha256:69095e681f6b8f9d079e50ee79e9b7d1ced2c56065b5827b6086a6cd87798ed6 0.1s done
+#14 pushing layer sha256:456f94661831efec622223e918e29f2117d6a6adb6e2c38b7b5c24db3f32fa3f 0.1s done
+#14 pushing layer sha256:c0c891d99a61ac7f629024dbd944d65c9120325efc9528e7c09dbdbf2fe15c16 0.3s done
+#14 pushing layer sha256:9b6a896a2c8b9bc28f994c02b32f8a9782a08cc855a03588b7530190e6d04e45 0.3s done
+#14 pushing layer sha256:5f91e567ff375e0d9990c86b108fbbfdbdba8b7df94609e8d1e091420876814c 0.3s done
+#14 pushing layer sha256:b254735759e7bf3fd0b5ff086ad979adfc84cf4b0ef86861805b4e80cbe15e72 0.3s done
+#14 pushing layer sha256:d7478c0b39ac3472500141ecaf771a20e7301972d504afaedd31a4b3f14c1121 2.2s done
+#14 pushing layer sha256:190b4e12fdca87e478bdafa05002de43098890d3fd9b8b22bf6d9aefa452c552 2.8s done
+#14 pushing layers for registry.fly.io/mutualfam-qa-backend:deployment-01MAHGWTQ17N06427E0RNHDS7K@sha256:0544e2a949c8b3745ca49974e67aff3cbdc140aee578fcce0e180c1ed26213c1 2.9s done
+#14 pushing layer sha256:b7de7e3eec16911af72da3f59660d3d82cad38e8c78bd40b4ff3508e47cff06e 2.9s done
+#14 pushing manifest for registry.fly.io/mutualfam-qa-backend:deployment-01MAHGWTQ17N06427E0RNHDS7K@sha256:0544e2a949c8b3745ca49974e67aff3cbdc140aee578fcce0e180c1ed26213c1
+#14 pushing manifest for registry.fly.io/mutualfam-qa-backend:deployment-01MAHGWTQ17N06427E0RNHDS7K@sha256:0544e2a949c8b3745ca49974e67aff3cbdc140aee578fcce0e180c1ed26213c1 0.6s done
+#14 DONE 3.6s
+--> Build Summary:  (​)
+[38;5;252m--> Building image done[0m
+image: registry.fly.io/mutualfam-qa-backend:deployment-01MAHGWTQ17N06427E0RNHDS7K
+image size: 69 MB
+
+Watch your deployment at https://fly.io/apps/mutualfam-qa-backend/monitoring
+
+Updating existing machines in 'mutualfam-qa-backend' with rolling strategy
+> Acquiring lease for 85777d2b516198
+> Acquired lease for 85777d2b516198
+> Updating machine config for 85777d2b516198
+> Updating 85777d2b516198 [app]
+> Updated machine config for 85777d2b516198
+> Waiting for machine 85777d2b516198 to reach a good state
+> Machine 85777d2b516198 reached started state
+[33mWARN[0m error refreshing lease for machine 85777d2b516198: failed to get lease on VM 85777d2b516198: Post "https://api.machines.dev/v1/apps/mutualfam-qa-backend/machines/85777d2b516198/lease?ttl=13": context deadline exceeded
+
+[33mWARN[0m error refreshing lease for machine 85777d2b516198: failed to get lease on VM 85777d2b516198: Post "https://api.machines.dev/v1/apps/mutualfam-qa-backend/machines/85777d2b516198/lease?ttl=13": context deadline exceeded
+
+> Running smoke checks on machine 85777d2b516198
+[33mWARN[0m error refreshing lease for machine 85777d2b516198: failed to get lease on VM 85777d2b516198: Post "https://api.machines.dev/v1/apps/mutualfam-qa-backend/machines/85777d2b516198/lease?ttl=13": context deadline exceeded
+
+> Running machine checks on machine 85777d2b516198
+> Checking health of machine 85777d2b516198
+✔ Machine 85777d2b516198 is now in a good state
+> Clearing lease for 85777d2b516198
+[33mWARN[0m error refreshing lease for machine 85777d2b516198: failed to get lease on VM 85777d2b516198: Post "https://api.machines.dev/v1/apps/mutualfam-qa-backend/machines/85777d2b516198/lease?ttl=13": context deadline exceeded
+
+✖ Failed to clear lease for 85777d2b516198: lease not found
+Failed to release leases: lease not found
+Checking DNS configuration for mutualfam-qa-backend.fly.dev
+✓ DNS configuration verified
+
+Visit your newly deployed app at https://mutualfam-qa-backend.fly.dev/
+
