@@ -188,7 +188,29 @@ export default function SelectMutual() {
           >
             Mis Mutuales
           </h1>
-          <EnvBadge size="small" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <EnvBadge size="small" />
+            <button
+              type="button"
+              onClick={() => navigate('/profile')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '6px 12px',
+                borderRadius: '999px',
+                backgroundColor: cardBg,
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                color: '#f8fafc',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              <span>👤</span>
+              <span>Perfil</span>
+            </button>
+          </div>
         </div>
 
         {/* Aviso de Membresías Revocadas por la Asamblea */}

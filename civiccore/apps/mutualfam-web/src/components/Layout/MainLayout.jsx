@@ -1,5 +1,5 @@
 import React from 'react';
-import { Outlet, Navigate } from 'react-router-dom';
+import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import BottomNav from './BottomNav';
@@ -9,6 +9,7 @@ import { WifiOff, RefreshCw } from 'lucide-react';
 
 const MainLayout = () => {
   const { isAuthenticated, isLoading, isOffline, activeOrg, organizations } = useAuthStore();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -22,7 +23,10 @@ const MainLayout = () => {
     return <Navigate to="/login" replace />;
   }
 
-  if (!activeOrg || activeOrg.status === 'expelled' || !organizations || organizations.length === 0) {
+  const isProfileRoute = location.pathname === '/profile' || location.pathname === '/settings';
+  const hasActiveOrg = Boolean(activeOrg && activeOrg.status !== 'expelled' && organizations && organizations.length > 0);
+
+  if (!hasActiveOrg && !isProfileRoute) {
     return <Navigate to="/select-mutual" replace />;
   }
 
