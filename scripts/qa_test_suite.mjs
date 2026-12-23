@@ -1271,7 +1271,7 @@ async function executeTestSuite() {
   });
 
   await runTest('Biometria', 'Login biométrico rechaza cuenta sin huella (404), entrega reto discoverable (200) y rechaza reto inválido (400)', async () => {
-    const noCred = await apiPost('/auth/webauthn/login/options', { email: ctx.founderEmail }, null, null, {
+    const noCred = await apiPost('/auth/webauthn/login/options', { email: 'jorgerojasve@gmail.com' }, null, null, {
       Origin: 'https://mutualfam-qa.vercel.app',
     });
     assert.equal(noCred.status, 404);
