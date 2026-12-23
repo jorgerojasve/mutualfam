@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@civiccore/sdk';
 import {
   Users,
@@ -27,10 +28,11 @@ import { checkForWebUpdate, applyWebUpdate } from '../../utils/versionCheck';
 import packageJson from '../../../package.json';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
-const APP_VERSION = packageJson.version || '1.2.9';
+const APP_VERSION = packageJson.version || '1.2.10';
 
 export default function ProfileAndSettings() {
   const { user, activeOrg, logout, isOffline, loadUser } = useAuthStore();
+  const navigate = useNavigate();
   const envConfig = getEnvironmentConfig();
 
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -102,7 +104,28 @@ export default function ProfileAndSettings() {
 
   return (
     <div className="profile-container animate-fade-in">
-      <h1 className="profile-screen-title">Perfil y Ajustes</h1>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+        <h1 className="profile-screen-title" style={{ margin: 0 }}>Perfil y Ajustes</h1>
+        {!activeOrg && (
+          <button
+            type="button"
+            onClick={() => navigate('/select-mutual')}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '10px',
+              backgroundColor: 'var(--bg-secondary)',
+              border: '1px solid var(--card-border)',
+              color: 'var(--accent-primary)',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            ← Mis Mutuales
+          </button>
+        )}
+      </div>
 
       {/* Tarjeta: Mi Cuenta / Perfil Conectado */}
       <div className="profile-card" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
