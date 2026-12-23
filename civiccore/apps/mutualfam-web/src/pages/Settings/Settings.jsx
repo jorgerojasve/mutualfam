@@ -27,7 +27,7 @@ import { checkForWebUpdate, applyWebUpdate } from '../../utils/versionCheck';
 import packageJson from '../../../package.json';
 
 const SUPPORT_EMAIL = 'mutualfam@gmail.com';
-const APP_VERSION = packageJson.version || '1.2.8';
+const APP_VERSION = packageJson.version || '1.2.9';
 
 export default function ProfileAndSettings() {
   const { user, activeOrg, logout, isOffline, loadUser } = useAuthStore();
@@ -230,7 +230,16 @@ export default function ProfileAndSettings() {
 
         <div className="profile-about-row">
           <span className="profile-about-label">Versión</span>
-          <span className="profile-pill">v{APP_VERSION}</span>
+          <span
+            className="profile-pill"
+            style={{
+              background: 'rgba(56, 189, 248, 0.14)',
+              borderColor: 'rgba(56, 189, 248, 0.35)',
+              color: '#38bdf8',
+            }}
+          >
+            v{APP_VERSION}
+          </span>
         </div>
 
         <div className="profile-about-row">
@@ -246,7 +255,7 @@ export default function ProfileAndSettings() {
         <div className="profile-about-row">
           <span className="profile-about-label">Desarrollador</span>
           <div className="profile-badge-author">
-            <Code size={15} className="text-blue-400" />
+            <Code size={15} color="#38bdf8" />
             <span>Jorge Rojas</span>
           </div>
         </div>
@@ -254,7 +263,7 @@ export default function ProfileAndSettings() {
         <div className="profile-about-row">
           <span className="profile-about-label">Analista de calidad</span>
           <div className="profile-badge-author">
-            <CheckCircle size={15} className="text-green-400" />
+            <CheckCircle size={15} color="#34d399" />
             <span>Maira Salazar</span>
           </div>
         </div>
@@ -262,7 +271,7 @@ export default function ProfileAndSettings() {
         <div className="profile-about-row">
           <span className="profile-about-label">Analista de calidad (iOS)</span>
           <div className="profile-badge-author">
-            <CheckCircle size={15} className="text-green-400" />
+            <CheckCircle size={15} color="#38bdf8" />
             <span>Martín Vieira</span>
           </div>
         </div>
@@ -271,11 +280,11 @@ export default function ProfileAndSettings() {
           <span className="profile-about-label" style={{ marginTop: '0.2rem' }}>Usuarios beta</span>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', alignItems: 'flex-end' }}>
             <div className="profile-badge-author">
-              <Sparkles size={14} className="text-yellow-400" />
+              <Sparkles size={14} color="#fbbf24" />
               <span>Nora Salazar</span>
             </div>
             <div className="profile-badge-author">
-              <Sparkles size={14} className="text-yellow-400" />
+              <Sparkles size={14} color="#fbbf24" />
               <span>Nilso Rafael Salazar</span>
             </div>
           </div>
